@@ -36,6 +36,16 @@ export function assertServerUrl(url: string, options: { allowInsecure?: boolean 
     throw new DoublePushError('insecure-url', 'A local folder needs an explicit agreement.');
 }
 
+/** Whether another machine could use this address: neither a folder nor plain HTTP. */
+export function isShareableUrl(url: string): boolean {
+  try {
+    assertServerUrl(url);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function isLocalPath(url: string): boolean {
   if (/^[a-z]:[\\/]/i.test(url)) return true;
   const colon = url.indexOf(':');

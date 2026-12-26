@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import path from 'node:path';
 import { DoublePushError } from '../errors';
@@ -101,8 +102,17 @@ export function assertAllowed(args: readonly string[]): void {
   }
 }
 
+/**
+ * The commands started within an operation, to be shown in advanced mode. No secret can be there:
+ * tokens are never arguments, and passwords in addresses are masked.
+ */
+export const commandLog = new AsyncLocalStorage<string[]>();
+
+const quoted = (arg: string): string => (/^[\w@%+=:,./{}^-]+$/.test(arg) ? arg : `'${arg}'`);
+
 function start(args: readonly string[], options: GitOptions): ChildProcessWithoutNullStreams {
   assertAllowed(args);
+  commandLog.getStore()?.push(redactUrls(['git', ...args.map(quoted)].join(' ')));
   return spawn('git', args, {
     cwd: options.cwd,
     env: { ...gitEnvironment(options.cwd), ...options.env },

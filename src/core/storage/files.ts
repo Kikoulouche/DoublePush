@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
-import { chmod, mkdir, open, readdir, readFile, rename, rm } from 'node:fs/promises';
+import { chmod, mkdir, open, readdir, readFile, rename, rm, rmdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { z } from 'zod';
 import { DoublePushError } from '../errors';
@@ -58,6 +58,24 @@ export async function removeTemporaries(folder: string): Promise<void> {
   const names = await readdir(folder).catch((): string[] => []);
   for (const name of names)
     if (name.endsWith(TEMPORARY)) await rm(path.join(folder, name), { force: true });
+}
+
+/** Writes a file of the user's project, leaving nothing else there, even for a moment in Git. */
+export async function writeInProject(
+  root: string,
+  name: string,
+  content: string,
+  mode: number,
+): Promise<void> {
+  // This folder is forbidden on the public side.
+  const aside = path.join(root, '.doublepush');
+  await privateDirectory(aside);
+  try {
+    await writeAtomic(path.join(root, name), content, mode, aside);
+  } finally {
+    await removeTemporaries(aside);
+    if ((await readdir(aside)).length === 0) await rmdir(aside);
+  }
 }
 
 export async function readIfPresent(file: string): Promise<string | undefined> {

@@ -29,7 +29,7 @@ export interface World {
   github: Forge;
   accounts: Accounts;
   project: Project;
-  servers: () => Promise<Servers>;
+  servers: () => Servers;
   send: (options?: Partial<SendOptions>) => Promise<SendResult>;
   retry: () => Promise<SendResult>;
 }
@@ -76,7 +76,7 @@ export async function createWorld(
     folder.context,
   );
   const project = await openProject(record.id, folder.context);
-  const servers = (): Promise<Servers> =>
+  const servers = (): Servers =>
     accounts.serversFor(project.record, github.repositoryUrl(), credentialHelper);
   return {
     folder,
@@ -85,8 +85,7 @@ export async function createWorld(
     accounts,
     project,
     servers,
-    send: async (options = {}) =>
-      sendAll(project, await servers(), { message: 'Update', ...options }),
-    retry: async () => retrySend(project, await servers()),
+    send: async (options = {}) => sendAll(project, servers(), { message: 'Update', ...options }),
+    retry: async () => retrySend(project, servers()),
   };
 }

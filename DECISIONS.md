@@ -67,6 +67,24 @@ Chaque choix non imposé par le cahier des charges est noté ici, avec sa raison
 - **Version de l'API GitHub** : `2026-03-10`.
 - **Création de dépôts** : dans le compte personnel seulement, pas encore dans une organisation.
 
+## Interface
+
+- **La page n'a aucun droit** : elle ne parle au programme que par une liste fermée de demandes, toutes vérifiées. Elle ne nomme jamais un dossier : c'est la fenêtre du système qui le fait choisir.
+- **Adresse interne `app://doublepush/`** avec une politique de contenu stricte. Toute autre connexion, fenêtre ou navigation est refusée. Le correcteur orthographique est coupé, car il télécharge des dictionnaires.
+- **Le même programme joue trois rôles** : l'application, le contrôle avant un push et la remise d'un jeton à Git. Les deux derniers fonctionnent sans écran.
+- **Textes dans `src/i18n/fr.json` et `en.json`**. Un test vérifie que les deux langues ont les mêmes textes et qu'aucun n'est inutile. L'interface tutoie, comme la charte.
+- **Le journal garde 300 opérations**, sans secret. « Copier le rapport » retire aussi les noms de projets, les chemins et les adresses.
+- **Les listes longues s'affichent par morceaux**, pour rester fluides.
+- **Tests de la vraie fenêtre** : Vitest et `playwright-core`, pour partager les outils des autres tests. Sous Linux, `scripts/virtual-screen.sh` les fait tourner sur un écran et un bus privés : ni le bureau ni le trousseau de l'utilisateur ne sont touchés.
+- **Pas encore affiché, car pas encore fait** : récupération depuis une autre machine (phase 5), éditeur de thème (phase 6), icône près de l'horloge, rappels et versions (phase 7).
+
+## Trousseau du système
+
+- **Fonctions asynchrones de `safeStorage`** : les anciennes disparaissent dans Electron 46.
+- **Constat sous Linux** : sans trousseau, elles se disent disponibles mais chiffrent avec une clé fixe, écrite dans le code d'Electron, même quand `getSelectedStorageBackend()` annonce KWallet. DoublePush lit donc le début du texte chiffré : `v11` ou `v12` est protégé, `v10` ne l'est pas.
+- **Option `--password-store=gnome-libsecret`** : elle passe par l'interface commune à KWallet, GNOME Keyring et KeePassXC. Sans elle, le trousseau n'est pas utilisé sous KDE.
+- **Sans protection réelle, rien n'est écrit** : le jeton reste en mémoire et l'interface l'explique. Le contrôle est refait à chaque enregistrement.
+
 ## Limites connues
 
 - `git push --no-verify` ignore tout hook. Aucun programme local ne peut l'empêcher.

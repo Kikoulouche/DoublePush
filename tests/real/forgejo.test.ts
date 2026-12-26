@@ -57,9 +57,8 @@ describe('a real Forgejo', () => {
       folder.context,
     );
     const project = await openProject(record.id, folder.context);
-    const servers = (): Promise<Servers> =>
-      accounts.serversFor(project.record, site.url, credentialHelper);
-    expect(await sendAll(project, await servers(), { message: 'First' })).toMatchObject({
+    const servers = (): Servers => accounts.serversFor(project.record, site.url, credentialHelper);
+    expect(await sendAll(project, servers(), { message: 'First' })).toMatchObject({
       private: { status: 'sent' },
       public: { status: 'sent' },
     });
@@ -84,14 +83,14 @@ describe('a real Forgejo', () => {
     await setVisibility(home.name, false);
     await folder.write('.env', 'NEW_SECRET=not-for-everyone\n');
     await folder.write('src/app.js', 'second');
-    expect(await sendAll(project, await servers(), { message: 'Second' })).toMatchObject({
+    expect(await sendAll(project, servers(), { message: 'Second' })).toMatchObject({
       private: { status: 'failed', error: { code: 'not-private' } },
       public: { status: 'sent' },
     });
     await new Promise((resolve) => setTimeout(resolve, 1000));
     expect(await file('.env')).not.toContain('NEW_SECRET');
     await setVisibility(home.name, true);
-    expect((await retrySend(project, await servers())).private.status).toBe('sent');
+    expect((await retrySend(project, servers())).private.status).toBe('sent');
     await eventually('NEW_SECRET');
   });
 

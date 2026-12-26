@@ -1,0 +1,123 @@
+@import 'tailwindcss';
+@import '../../../charte/variables.css';
+
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-weight: 400;
+  src: url('../../../charte/polices/ibm-plex-sans-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-weight: 500;
+  src: url('../../../charte/polices/ibm-plex-sans-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-weight: 600;
+  src: url('../../../charte/polices/ibm-plex-sans-latin-600-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-weight: 400;
+  src: url('../../../charte/polices/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-weight: 500;
+  src: url('../../../charte/polices/ibm-plex-mono-latin-500-normal.woff2') format('woff2');
+}
+
+/* Every colour comes from the theme: Tailwind's own palette is not available. */
+@theme inline {
+  --color-*: initial;
+  --color-ground: var(--dp-fond);
+  --color-surface: var(--dp-surface);
+  --color-raised: var(--dp-surface-2);
+  --color-edge: var(--dp-bordure);
+  --color-line: var(--dp-separateur);
+  --color-ink: var(--dp-texte);
+  --color-soft: var(--dp-texte-doux);
+  --color-public: var(--dp-public);
+  --color-public-ground: var(--dp-public-fond);
+  --color-private: var(--dp-prive);
+  --color-private-ground: var(--dp-prive-fond);
+  --color-danger: var(--dp-danger);
+  --color-danger-ground: var(--dp-danger-fond);
+  --color-success: var(--dp-succes);
+  --color-accent: var(--dp-accent);
+  --color-on-accent: var(--dp-sur-accent);
+  --font-sans: var(--dp-police);
+  --font-mono: var(--dp-police-code);
+  --radius-dp: var(--dp-rayon);
+}
+
+@layer base {
+  html {
+    font-size: 15px;
+  }
+  html[data-text-size='large'] {
+    font-size: 17px;
+  }
+  html[data-text-size='larger'] {
+    font-size: 20px;
+  }
+  body {
+    background: var(--dp-fond);
+    color: var(--dp-texte);
+    font-family: var(--dp-police);
+    line-height: 1.5;
+  }
+  h1,
+  h2,
+  h3 {
+    font-weight: 600;
+    text-wrap: balance;
+  }
+  button,
+  select,
+  summary,
+  input[type='checkbox'],
+  input[type='radio'] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: var(--dp-accent);
+    width: 1.1rem;
+    height: 1.1rem;
+    flex: none;
+  }
+  :focus-visible {
+    outline: 2px solid var(--dp-focus);
+    outline-offset: 2px;
+  }
+  /* A title that receives the focus on a change of page is not a control. */
+  h1:focus-visible {
+    outline: none;
+  }
+  textarea,
+  main {
+    scrollbar-width: thin;
+    scrollbar-color: var(--dp-bordure) transparent;
+  }
+  ::placeholder {
+    color: var(--dp-texte-doux);
+    opacity: 1;
+  }
+  dialog::backdrop {
+    background: rgb(0 0 0 / 0.6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

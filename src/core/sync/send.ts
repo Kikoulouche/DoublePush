@@ -22,9 +22,12 @@ import { recordComplete, recordPublic } from './record';
 export interface Servers {
   helper: HookRunner;
   visibility: VisibilityCheck;
-  privateCredentials?: Credentials | undefined;
-  publicCredentials?: Credentials | undefined;
+  /** Asked for when needed: a token missing on one side must not stop the other. */
+  privateCredentials?: CredentialSource | undefined;
+  publicCredentials?: CredentialSource | undefined;
 }
+
+type CredentialSource = Credentials | (() => Promise<Credentials>);
 
 export type Side = 'private' | 'public';
 
@@ -169,12 +172,11 @@ type WithAccess = <T>(side: Side, operation: (auth: GitAuth) => Promise<T>) => P
 
 const accessTo =
   (servers: Servers): WithAccess =>
-  (side, operation) =>
-    withCredentials(
-      side === 'private' ? servers.privateCredentials : servers.publicCredentials,
-      servers.helper,
-      operation,
-    );
+  async (side, operation) => {
+    const source = side === 'private' ? servers.privateCredentials : servers.publicCredentials;
+    const credentials = typeof source === 'function' ? await source() : source;
+    return withCredentials(credentials, servers.helper, operation);
+  };
 
 /** Asks both servers at the same time whether they are ahead. */
 async function contact(
@@ -219,10 +221,16 @@ const lastSendSchema = z.strictObject({
 const lastSendFile = (project: Project): string =>
   path.join(project.store.directory, 'last-send.json');
 
-/** The sides whose last send failed, even after a restart. */
-export async function failedSides(project: Project): Promise<Side[]> {
-  return (await readJson(lastSendFile(project), lastSendSchema))?.failed ?? [];
+export async function lastSend(
+  project: Project,
+): Promise<{ at: string; failed: Side[] } | undefined> {
+  const stored = await readJson(lastSendFile(project), lastSendSchema);
+  return stored && { at: stored.at, failed: stored.failed };
 }
+
+/** The sides whose last send failed, even after a restart. */
+export const failedSides = async (project: Project): Promise<Side[]> =>
+  (await lastSend(project))?.failed ?? [];
 
 const remember = (project: Project, failed: readonly Side[]): Promise<void> =>
   writeJson(lastSendFile(project), { version: 1, at: new Date().toISOString(), failed });

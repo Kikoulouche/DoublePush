@@ -89,6 +89,11 @@ export class Allowances {
     await this.save();
   }
 
+  /** What was accepted, without what it was about: only its fingerprint is kept. */
+  list(): readonly { fingerprint: string; rule: string; at: string }[] {
+    return this.data.accepted;
+  }
+
   async revoke(fingerprint: string): Promise<void> {
     const accepted = this.data.accepted.filter((item) => item.fingerprint !== fingerprint);
     this.data = { ...this.data, accepted };

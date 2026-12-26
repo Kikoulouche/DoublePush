@@ -13,10 +13,11 @@ if (process.argv.at(-1) === 'get' && address !== undefined && key !== undefined)
   for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
   const question = Buffer.concat(chunks).toString('utf8').trimEnd();
   const socket = connect(address);
-  socket.on('error', () => {
+  socket.write(`key=${key}\n${question}\n\n`);
+  try {
+    for await (const chunk of socket) process.stdout.write(chunk as Buffer);
+  } catch {
     // Without an answer, Git reports that the authentication failed.
     process.exitCode = 1;
-  });
-  socket.write(`key=${key}\n${question}\n\n`);
-  socket.pipe(process.stdout);
+  }
 }

@@ -90,6 +90,29 @@ export class Accounts {
     return { account, test };
   }
 
+  /** Replaces the token of an account, once tried. It must belong to the same user. */
+  async renew(id: string, newToken: string): Promise<ConnectionTest> {
+    const account = (await this.list()).find((item) => item.id === id);
+    if (!account) throw new DoublePushError('authentication-failed', 'Unknown account.');
+    const token = newToken.trim();
+    const test = await this.factory(account, token).test();
+    if (test.login !== account.login)
+      throw new DoublePushError('wrong-destination', 'This token belongs to another user.');
+    await this.secrets.set(id, token);
+    return test;
+  }
+
+  /** The account made for the server of an address, if there is one. */
+  async matching(url: string): Promise<Account | undefined> {
+    if (!/^https?:/i.test(url) || !URL.canParse(url)) return undefined;
+    const { origin } = new URL(url);
+    return (await this.list()).find((account) => new URL(account.url).origin === origin);
+  }
+
+  async hasToken(id: string): Promise<boolean> {
+    return (await this.secrets.get(id)) !== undefined;
+  }
+
   async remove(id: string): Promise<void> {
     await this.save((await this.list()).filter((account) => account.id !== id));
     await this.secrets.delete(id);
@@ -132,17 +155,14 @@ export class Accounts {
   }
 
   /** How to reach both servers of a project. `publicUrl`: the address of its public remote. */
-  async serversFor(
-    record: ProjectRecord,
-    publicUrl: string | undefined,
-    helper: HookRunner,
-  ): Promise<Servers> {
-    const { accounts } = record;
+  serversFor(record: ProjectRecord, publicUrl: string | undefined, helper: HookRunner): Servers {
+    const { accounts, privateUrl } = record;
+    const [privateId, publicId] = [accounts.private, accounts.public];
     const servers: Servers = { helper, visibility: () => this.visibility(record) };
-    if (accounts.private !== null)
-      servers.privateCredentials = await this.credentials(accounts.private, record.privateUrl);
-    if (accounts.public !== null && publicUrl !== undefined)
-      servers.publicCredentials = await this.credentials(accounts.public, publicUrl);
+    if (privateId !== null)
+      servers.privateCredentials = () => this.credentials(privateId, privateUrl);
+    if (publicId !== null && publicUrl !== undefined)
+      servers.publicCredentials = () => this.credentials(publicId, publicUrl);
     return servers;
   }
 

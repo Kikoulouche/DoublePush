@@ -48,14 +48,14 @@ describe('one server out of two', () => {
 
   it('refuses the token, and the message does not contain it', async () => {
     const world = await createWorld();
-    const servers = await world.servers();
+    const servers = world.servers();
     const { privateCredentials } = servers;
-    if (!privateCredentials) throw new Error('expected credentials');
+    if (typeof privateCredentials !== 'function') throw new Error('expected credentials');
     const token = 'a-token-that-expired';
     const { sendAll } = await import('../../src/core/sync/send');
     const result = await sendAll(
       world.project,
-      { ...servers, privateCredentials: { ...privateCredentials, token } },
+      { ...servers, privateCredentials: { ...(await privateCredentials()), token } },
       { message: 'x' },
     );
     expect(result.private.error?.code).toBe('authentication-failed');
@@ -85,7 +85,7 @@ describe('one server out of two', () => {
       await okGit(clone, 'commit', '-q', '--allow-empty', '-m', 'Elsewhere');
       await okGit(clone, 'push', '-q', 'origin', 'main');
     }
-    expect(await checkServers(world.project, await world.servers())).toEqual({
+    expect(await checkServers(world.project, world.servers())).toEqual({
       private: { relation: 'behind' },
       public: { relation: 'behind' },
     });
@@ -120,13 +120,13 @@ describe('a server without a known service', () => {
     const world = await createWorld();
     const { record } = world.project;
     const visibility = async (change: object): Promise<string> =>
-      (
-        await world.accounts.serversFor(
+      world.accounts
+        .serversFor(
           { ...record, accounts: { private: null, public: null }, ...change },
           undefined,
           { command: '', args: [] },
         )
-      ).visibility();
+        .visibility();
     expect(await visibility({})).toBe('unknown');
     const confirmed = { privateConfirmed: true, allowInsecure: false };
     expect(await visibility(confirmed)).toBe('private');

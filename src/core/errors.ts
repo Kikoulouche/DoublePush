@@ -33,7 +33,9 @@ export type ErrorCode =
   | 'name-taken'
   | 'push-rejected'
   | 'certificate-refused'
-  | 'server-error';
+  | 'server-error'
+  | 'identity-missing'
+  | 'folder-missing';
 
 /** An error the interface can translate: the code is stable, the message is for developers. */
 export class DoublePushError extends Error {

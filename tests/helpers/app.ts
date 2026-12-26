@@ -1,0 +1,153 @@
+import { createRequire } from 'node:module';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { _electron, type ElectronApplication, type Page } from 'playwright-core';
+import { onTestFinished } from 'vitest';
+import type { Bridge } from '../../src/app/shared/contract';
+import { startForge, type Forge } from './forge';
+import { createFolder, type Folder } from './folder';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const electron = createRequire(import.meta.url)('electron') as string;
+
+/** The real application, in folders of its own, with two hosting services. */
+export interface TestApp {
+  folder: Folder;
+  home: Forge;
+  site: Forge;
+  app: ElectronApplication;
+  page: Page;
+  dataDirectory: string;
+  configDirectory: string;
+  /** The folder the system would have returned. */
+  chooses: (folder: string) => Promise<void>;
+  /** Closes the application, and starts it again with the same folders. */
+  restart: () => Promise<void>;
+}
+
+export interface AppOptions {
+  create?: () => Promise<Folder>;
+  /** Skips the first-run assistant. */
+  welcomed?: boolean;
+  settings?: object;
+  env?: Record<string, string>;
+  args?: string[];
+}
+
+export async function launchApp(options: AppOptions = {}): Promise<TestApp> {
+  const folder = await (options.create ?? createFolder)();
+  const home = await startForge(folder.directory, 'forgejo');
+  const site = await startForge(folder.directory, 'forgejo-public');
+  await home.create('shop', true);
+  await site.create('shop-public', false);
+
+  const base = path.join(folder.directory, 'user');
+  const windows = process.platform === 'win32';
+  const dataDirectory = path.join(base, windows ? 'DoublePush' : 'data/doublepush');
+  const configDirectory = windows
+    ? path.join(dataDirectory, 'config')
+    : path.join(base, 'config/doublepush');
+  await mkdir(configDirectory, { recursive: true });
+  if (options.welcomed !== false) {
+    const settings = {
+      version: 1,
+      language: 'en',
+      theme: 'petrole',
+      mode: 'simple',
+      textSize: 'normal',
+      identity: null,
+      welcomed: true,
+      groups: {},
+      ...options.settings,
+    };
+    await writeFile(path.join(configDirectory, 'reglages.json'), JSON.stringify(settings));
+  }
+
+  const env: Record<string, string> = {};
+  for (const [name, value] of Object.entries(process.env)) if (value) env[name] = value;
+  Object.assign(env, {
+    XDG_DATA_HOME: path.join(base, 'data'),
+    XDG_CONFIG_HOME: path.join(base, 'config'),
+    LOCALAPPDATA: base,
+    // The language of the machine that runs the tests does not matter.
+    LANG: 'en_US.UTF-8',
+    LANGUAGE: 'en_US',
+    LC_ALL: '',
+    ...options.env,
+  });
+
+  const start = async (): Promise<{ app: ElectronApplication; page: Page }> => {
+    const app = await _electron.launch({
+      executablePath: electron,
+      args: [...(options.args ?? []), ROOT],
+      env,
+    });
+    const page = await app.firstWindow();
+    page.setDefaultTimeout(10_000);
+    return { app, page };
+  };
+  const test: TestApp = {
+    folder,
+    home,
+    site,
+    ...(await start()),
+    dataDirectory,
+    configDirectory,
+    chooses: (chosen) =>
+      test.app.evaluate(({ dialog }, target) => {
+        dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [target] });
+      }, chosen),
+    restart: async () => {
+      await test.app.close();
+      Object.assign(test, await start());
+    },
+  };
+  onTestFinished(async () => {
+    await test.app.close().catch(() => undefined);
+  });
+  return test;
+}
+
+/** Connects both services, as the settings page does. */
+export async function connectAccounts({ page, home, site }: TestApp): Promise<void> {
+  await page.evaluate(
+    async (accounts) => {
+      for (const { url, token } of accounts) {
+        const account = { kind: 'forgejo', url, token, allowInsecure: true, authority: null };
+        const answer = (await (globalThis as unknown as { doublepush: Bridge }).doublepush.call(
+          'accounts.add',
+          account,
+        )) as object;
+        if ('failure' in answer) throw new Error(JSON.stringify(answer));
+      }
+    },
+    [home, site].map(({ url, token }) => ({ url, token })),
+  );
+}
+
+/** Adds the project with the interface, up to its page. */
+export async function addShop(test: TestApp): Promise<void> {
+  const { page } = test;
+  await connectAccounts(test);
+  await test.chooses(test.folder.project);
+  await page.getByRole('button', { name: 'Add a project' }).click();
+  await page.getByRole('button', { name: 'Choose a folder' }).click();
+  const ours = page.getByLabel('A repository of one of my accounts');
+  await page.getByLabel('Repository', { exact: true }).selectOption({ label: 'me/shop (empty)' });
+  await ours.check();
+  const account = page.getByLabel('Account', { exact: true }).nth(1);
+  await account.selectOption({ label: `me, ${test.site.url}` });
+  await page
+    .getByLabel('Repository', { exact: true })
+    .nth(1)
+    .selectOption({ label: 'me/shop-public (Public, empty)' });
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Add this project' }).click();
+  await page.getByRole('tab', { name: 'Changes' }).waitFor();
+}
+
+export async function sendAs(test: TestApp, message: string): Promise<void> {
+  await test.page.getByLabel('Describe what changed').fill(message);
+  await test.page.getByRole('button', { name: 'Send everything' }).click();
+}

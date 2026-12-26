@@ -10,12 +10,15 @@
     "node": ">=22.15"
   },
   "scripts": {
+    "start": "npm run build && electron .",
+    "build": "node scripts/build-app.mjs",
     "build:helpers": "node scripts/build-helpers.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/app/renderer",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
+    "test:ui": "sh scripts/virtual-screen.sh node node_modules/vitest/vitest.mjs run --config vitest.ui.config.ts",
     "test:forgejo": "node scripts/test-forgejo.mjs",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test"
   },
@@ -23,12 +26,25 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.2",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "playwright-core": "^1.66.1",
     "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.77.0",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2"
-  }
+  },
+  "main": "out/main.mjs"
 }

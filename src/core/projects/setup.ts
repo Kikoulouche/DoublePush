@@ -5,7 +5,12 @@ import { DoublePushError } from '../errors';
 import { CompleteRepo, DEFAULT_EXCLUSIONS } from '../git/completeRepo';
 import { PublicRepo } from '../git/publicRepo';
 import { runGit, splitNul } from '../git/run';
-import { assertServerUrl, repositoryIdentity, withoutCredentials } from '../git/url';
+import {
+  assertServerUrl,
+  isShareableUrl,
+  repositoryIdentity,
+  withoutCredentials,
+} from '../git/url';
 import type { DenyList } from '../security/denylist';
 import { assertPublicDestination } from '../security/destination';
 import type { Finding } from '../security/findings';
@@ -430,7 +435,7 @@ class Setup {
       version: 1,
       name: choices.name,
       // An address only this machine understands is of no use to the others.
-      publicUrl: url !== undefined && isShareable(url) ? url : null,
+      publicUrl: url !== undefined && isShareableUrl(url) ? url : null,
       branch: analysis.branch,
       exclusions: [...(choices.exclusions ?? DEFAULT_EXCLUSIONS)],
     };
@@ -500,15 +505,6 @@ class Setup {
     return (await guard.checkOutgoing(refs, [])).blocking.filter(
       (finding) => finding.barrier !== 'tracked-but-ignored',
     );
-  }
-}
-
-function isShareable(url: string): boolean {
-  try {
-    assertServerUrl(url);
-    return true;
-  } catch {
-    return false;
   }
 }
 
