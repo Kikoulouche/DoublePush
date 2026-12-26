@@ -6,6 +6,7 @@ import { completeHook } from '../security/hookScript';
 import { isOid, type RunGit } from './objects';
 import type { PublicRepo } from './publicRepo';
 import { joinNul, runGit, splitNul } from './run';
+import { isAbandoned } from '../../platform/processes';
 import { assertServerUrl } from './url';
 
 export const REMOTE = 'private';
@@ -42,6 +43,11 @@ export interface Skipped {
    * invalid-name: the name is not valid Unicode.
    */
   reason: 'nested-repository' | 'unreadable' | 'invalid-name';
+}
+
+export interface PendingChange {
+  path: string;
+  kind: 'added' | 'modified' | 'deleted';
 }
 
 export interface StageResult {
@@ -256,11 +262,19 @@ export class CompleteRepo {
     );
   }
 
-  /** Records the whole project in the index: ignored files included, exclusions left out. */
-  async stage(source: PublicRepo, exclusions: readonly string[]): Promise<StageResult> {
+  /** Untracked files to be saved, those that cannot be, and what is already tracked. */
+  private async survey(
+    source: PublicRepo,
+    exclusions: readonly string[],
+  ): Promise<{
+    byExclusions: string;
+    publicPaths: Set<string>;
+    tracked: Set<string>;
+    skipped: Skipped[];
+    toAdd: string[];
+  }> {
     if (exclusions.some((line) => /[\0\r\n]/.test(line)))
       throw new DoublePushError('invalid-input', 'An exclusion must fit on one line.');
-    await this.configure(source);
     const excludeFile = path.join(this.gitDir, 'doublepush', 'exclusions');
     await writeAtomic(excludeFile, exclusions.join('\n') + '\n');
     const byExclusions = `--exclude-from=${excludeFile}`;
@@ -279,6 +293,40 @@ export class CompleteRepo {
       if (reason) skipped.push({ path: file, reason });
       else toAdd.push(file);
     }
+    return { byExclusions, publicPaths, tracked, skipped, toAdd };
+  }
+
+  /** What `stage` would find to record, without recording it. */
+  async pending(
+    source: PublicRepo,
+    exclusions: readonly string[],
+  ): Promise<{ changes: PendingChange[]; skipped: Skipped[] }> {
+    const { toAdd, skipped } = await this.survey(source, exclusions);
+    const { stdout } = await this.git([
+      '--no-optional-locks',
+      'status',
+      '--porcelain=v1',
+      '-z',
+      '--untracked-files=no',
+      '--no-renames',
+      '--ignore-submodules=dirty',
+    ]);
+    const changes = splitNul(stdout).map((entry): PendingChange => {
+      const deleted = entry[1] === 'D' || (entry[0] === 'D' && entry[1] === ' ');
+      return { path: entry.slice(3), kind: deleted ? 'deleted' : 'modified' };
+    });
+    for (const file of toAdd) changes.push({ path: file, kind: 'added' });
+    return { changes: changes.sort((a, b) => (a.path < b.path ? -1 : 1)), skipped };
+  }
+
+  /** Records the whole project in the index: ignored files included, exclusions left out. */
+  async stage(source: PublicRepo, exclusions: readonly string[]): Promise<StageResult> {
+    await this.configure(source);
+    await this.removeStaleLock();
+    const { byExclusions, publicPaths, tracked, skipped, toAdd } = await this.survey(
+      source,
+      exclusions,
+    );
 
     const excluded = (await this.list(['--cached', '--ignored', byExclusions])).filter(
       (file) => !publicPaths.has(file),
@@ -307,6 +355,12 @@ export class CompleteRepo {
     await this.withPaths(['add', '--renormalize'], again);
     await this.withPaths(['add', '-f'], toAdd);
     return { skipped, excluded };
+  }
+
+  /** Only DoublePush uses this repository: a lock without any Git at work comes from a crash. */
+  private async removeStaleLock(): Promise<void> {
+    const lock = path.join(this.gitDir, 'index.lock');
+    if (await isAbandoned(lock, this.gitDir)) await rm(lock, { force: true });
   }
 
   private async obstacle(

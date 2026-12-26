@@ -7,15 +7,16 @@
   "author": "Kikoulouche",
   "type": "module",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.15"
   },
   "scripts": {
-    "build:hook": "node scripts/build-hook.mjs",
+    "build:helpers": "node scripts/build-helpers.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
+    "test:forgejo": "node scripts/test-forgejo.mjs",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test"
   },
   "dependencies": {

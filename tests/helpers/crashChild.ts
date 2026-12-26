@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 
 /**
- * Adds a project in a process that kills itself, without any warning, right before its n-th
+ * Adds a project, or sends one, in a process that kills itself, without any warning, right before its n-th
  * action on the disk or on Git. Arguments: phase to count from, n, then the options as JSON.
  */
 const [from = '', count = '0', json = '{}'] = process.argv.slice(2);
@@ -35,16 +35,28 @@ childProcess.spawn = ((...args: Parameters<typeof spawn>) => {
 syncBuiltinESMExports();
 
 const { analyzeProject } = await import('../../src/core/projects/analyze');
+const { openProject } = await import('../../src/core/projects/project');
 const { addProject } = await import('../../src/core/projects/setup');
+const { sendAll } = await import('../../src/core/sync/send');
+const { plainServers } = await import('./plainServers');
 const { DenyList } = await import('../../src/core/security/denylist');
 
-const { folder, dataDirectory, runner, choices } = JSON.parse(json) as {
+const { folder, dataDirectory, runner, choices, send } = JSON.parse(json) as {
   folder: string;
   dataDirectory: string;
   runner: { command: string; args: string[] };
   choices: Parameters<typeof addProject>[1];
+  /** Identifier of a project to send, instead of adding one. */
+  send?: string;
 };
 const deny = new DenyList();
-const analysis = await analyzeProject({ folder, dataDirectory, deny });
-await addProject(analysis, choices, { dataDirectory, deny, runner });
+const context = { dataDirectory, deny, runner };
+if (send === undefined) {
+  const analysis = await analyzeProject({ folder, dataDirectory, deny });
+  await addProject(analysis, choices, context);
+} else {
+  const project = await openProject(send, context);
+  journals = 2;
+  await sendAll(project, plainServers, { message: 'Interrupted' });
+}
 process.stdout.write(String(actions));

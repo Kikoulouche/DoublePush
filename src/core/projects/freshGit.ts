@@ -1,25 +1,21 @@
 import { cp, mkdir, readdir } from 'node:fs/promises';
 import path from 'node:path';
+import { withCredentials } from '../credentials/server';
 import { DoublePushError } from '../errors';
+import type { RunGit } from '../git/objects';
 import { PublicRepo } from '../git/publicRepo';
+import { listServer, overNetwork } from '../git/remote';
 import { runGit, splitNul } from '../git/run';
+import type { PublicAccess } from './setup';
 import { readIfPresent, writeAtomic } from '../storage/files';
 import { writeExcludes } from '../security/protect';
 import type { DenyList } from '../security/denylist';
 
+const NO_HELPER = { command: '', args: [] };
+
 /** Personal settings that follow from the former .git to the new one. */
 const CARRIED =
   /^(user\..*|commit\.gpgsign|tag\.gpgsign|gpg\..*|core\.(autocrlf|eol|safecrlf|filemode|ignorecase|symlinks|precomposeunicode|longpaths|hookspath))$/i;
-
-async function publicHeads(url: string, cwd: string, signal?: AbortSignal): Promise<string[]> {
-  // Any failure stops here, while nothing has been changed yet.
-  const { stdout } = await runGit(['ls-remote', '--heads', '--', url], { cwd, signal });
-  return stdout
-    .toString('utf8')
-    .split('\n')
-    .map((line) => line.split('\t')[1]?.replace(/^refs\/heads\//, '') ?? '')
-    .filter((name) => name !== '');
-}
 
 async function carryPersonalSettings(from: string, repo: PublicRepo): Promise<void> {
   const list = await runGit(
@@ -53,30 +49,45 @@ export async function prepareFreshGit(options: {
   url: string | undefined;
   branch: string;
   deny: DenyList;
+  access?: PublicAccess | undefined;
   signal?: AbortSignal | undefined;
 }): Promise<PublicRepo> {
-  const { root, workspace, formerGit, url, branch, deny, signal } = options;
+  const { root, workspace, formerGit, url, branch, deny, access, signal } = options;
   await mkdir(path.dirname(workspace), { recursive: true });
   const cwd = path.dirname(workspace);
-  const heads = url === undefined ? [] : await publicHeads(url, cwd, signal);
 
-  if (heads.length === 0) {
+  /** Clones the public repository. Returns false when it is empty. */
+  const clone = async (from: string): Promise<boolean> => {
+    const credentials = access && { ...access, url: from };
+    return withCredentials(credentials, access?.helper ?? NO_HELPER, async (auth) => {
+      // Any failure stops here, while nothing has been changed yet.
+      const heads = (await listServer(from, { cwd, auth, signal }))
+        .map(([, name]) => name)
+        .filter((name) => name.startsWith('refs/heads/'));
+      if (heads.length === 0) return false;
+      if (!heads.includes(`refs/heads/${branch}`))
+        throw new DoublePushError(
+          'public-branch-missing',
+          `The public repository has no branch named ${branch}.`,
+        );
+      const args = ['clone', '--quiet', '--no-checkout', '--template=', '--origin', 'origin'];
+      const git: RunGit = (more, rest = {}) => runGit(more, { ...rest, cwd });
+      await overNetwork(git, [...args, `--branch=${branch}`, '--', from, workspace], {
+        auth,
+        signal,
+      });
+      return true;
+    });
+  };
+
+  const cloned = url !== undefined && (await clone(url));
+  if (!cloned)
     await runGit(['init', '--quiet', '--template=', `--initial-branch=${branch}`, workspace], {
       cwd,
     });
-  } else {
-    if (!heads.includes(branch))
-      throw new DoublePushError(
-        'public-branch-missing',
-        `The public repository has no branch named ${branch}.`,
-      );
-    const clone = ['clone', '--quiet', '--no-checkout', '--template=', '--origin', 'origin'];
-    await runGit([...clone, `--branch=${branch}`, '--', url ?? '', workspace], { cwd, signal });
-  }
   const repo = await PublicRepo.open(workspace);
   await mkdir(path.join(workspace, '.git', 'info'), { recursive: true });
-  if (heads.length === 0 && url !== undefined)
-    await repo.git(['remote', 'add', '--', 'origin', url]);
+  if (!cloned && url !== undefined) await repo.git(['remote', 'add', '--', 'origin', url]);
   if (formerGit !== undefined) await carryPersonalSettings(formerGit, repo);
   await writeExcludes(repo, deny);
 

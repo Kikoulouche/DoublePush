@@ -18,7 +18,7 @@ export interface Project {
   privateSide: { gitDir: string; url: string };
   /** The hook was missing or had been replaced, and is back. */
   hookRepaired: boolean;
-  guard(): Promise<PublicGuard>;
+  guard(signal?: AbortSignal): Promise<PublicGuard>;
 }
 
 /** Opens a project, and puts back any protection that another program removed. */
@@ -49,12 +49,12 @@ export async function openProject(id: string, context: SetupContext): Promise<Pr
     complete,
     privateSide,
     hookRepaired,
-    guard: async () =>
+    guard: async (signal = context.signal) =>
       PublicGuard.create({
         repo,
         deny: context.deny,
         allowances: await Allowances.load(store.allowances),
-        signal: context.signal,
+        signal,
       }),
   };
 }

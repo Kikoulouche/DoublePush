@@ -60,7 +60,10 @@ describe('case B, a mixed history', () => {
     const folder = await createMixed();
     const before = await folder.snapshot();
     const failures: [string, () => Promise<unknown>][] = [
-      ['git-failed', () => add(folder, { publicUrl: path.join(folder.directory, 'missing.git') })],
+      [
+        'repository-missing',
+        () => add(folder, { publicUrl: path.join(folder.directory, 'missing.git') }),
+      ],
       ['insecure-url', () => add(folder, { allowInsecure: false })],
       ['wrong-destination', () => add(folder, { privateUrl: folder.publicServer })],
       ['invalid-input', () => add(folder, { exclusions: ['a\nb'] })],

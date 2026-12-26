@@ -11,6 +11,8 @@ export interface GitOptions {
   timeoutMs?: number;
   /** Exit codes that are answers rather than failures. 0 is always accepted. */
   okCodes?: readonly number[];
+  /** Added to the environment of Git and of the programs it starts. Never a secret. */
+  env?: Readonly<Record<string, string>> | undefined;
 }
 
 export interface GitResult {
@@ -55,6 +57,8 @@ export function gitEnvironment(cwd: string): NodeJS.ProcessEnv {
   }
   env['LC_ALL'] = 'C';
   env['GIT_TERMINAL_PROMPT'] = '0';
+  // Empty rather than absent: otherwise Git falls back on SSH_ASKPASS and opens a window.
+  env['GIT_ASKPASS'] = '';
   // What is pushed is the real history, not the one shown by "git replace".
   env['GIT_NO_REPLACE_OBJECTS'] = '1';
   // A project without .git must not fall back on a repository in a parent folder.
@@ -101,7 +105,7 @@ function start(args: readonly string[], options: GitOptions): ChildProcessWithou
   assertAllowed(args);
   return spawn('git', args, {
     cwd: options.cwd,
-    env: gitEnvironment(options.cwd),
+    env: { ...gitEnvironment(options.cwd), ...options.env },
     windowsHide: true,
     ...(options.signal ? { signal: options.signal } : {}),
     ...(options.timeoutMs ? { timeout: options.timeoutMs } : {}),

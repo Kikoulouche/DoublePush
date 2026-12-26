@@ -55,6 +55,11 @@ export interface SetupChoices {
   confirmDiverged?: boolean;
   /** The user agreed to a local folder or to plain HTTP. */
   allowInsecure?: boolean;
+  /** Identifiers of the accounts to use on each side. */
+  privateAccount?: string | undefined;
+  publicAccount?: string | undefined;
+  /** For a server whose visibility cannot be asked: the user states that it is private. */
+  privateConfirmed?: boolean;
   language: 'fr' | 'en';
 }
 
@@ -151,6 +156,15 @@ export interface SetupContext {
   deny: DenyList;
   runner: HookRunner;
   signal?: AbortSignal | undefined;
+  /** Access to the public server, when it needs an account. */
+  publicAccess?: PublicAccess | undefined;
+}
+
+export interface PublicAccess {
+  username: string;
+  token: string;
+  helper: HookRunner;
+  authorityFile?: string | undefined;
 }
 
 /**
@@ -236,6 +250,9 @@ class Setup {
       situation: analysis.situation,
       language: choices.language,
       privateUrl: choices.privateUrl,
+      accounts: { private: choices.privateAccount ?? null, public: choices.publicAccount ?? null },
+      privateConfirmed: choices.privateConfirmed ?? false,
+      allowInsecure: choices.allowInsecure ?? false,
       publicRemote: url === undefined ? null : this.remoteName(),
       branch: analysis.branch,
       exclusions: file.exclusions,
@@ -265,15 +282,7 @@ class Setup {
     let source: PublicRepo;
     if (decision.replaceGit) {
       if (backup !== null) await copyVerified(this.git, backup);
-      source = await prepareFreshGit({
-        root,
-        workspace: path.join(this.workspace, 'new'),
-        formerGit: analysis.hasGitFolder ? this.git : undefined,
-        url,
-        branch: analysis.branch,
-        deny: this.context.deny,
-        signal,
-      });
+      source = await this.freshGit(url);
       await this.assertDescends(source);
     } else source = await PublicRepo.open(root);
 
@@ -329,6 +338,67 @@ class Setup {
     await cleanWorkspace(root, store.id);
     await rm(store.journal, { force: true });
     return { record, exposed };
+  }
+
+  /** The public half of a setup, for a project whose private half exists. */
+  async connect(former: ProjectRecord, account: string | null): Promise<SetupResult> {
+    const { root, git, decision, store, analysis, choices } = this;
+    const url = choices.publicUrl ?? '';
+    assertServerUrl(url, former.allowInsecure ? { allowInsecure: true } : {});
+    assertPublicDestination(url, former.privateUrl, root);
+    const known = analysis.remotes.find((remote) => remote.url === url && remote.pushUrl === url);
+    const remote = decision.replaceGit ? 'origin' : (known?.name ?? this.remoteName());
+
+    let source = await PublicRepo.open(root);
+    const undo = { ...former.undo };
+    if (decision.replaceGit) {
+      await assertFreeSpace(this.context.dataDirectory, git, 1);
+      const backup = path.join(store.backups, `${stamp()}-original.git`);
+      await copyVerified(git, backup);
+      source = await this.freshGit(url);
+      await this.assertDescends(source);
+      // Before the exchange: undoing then gives the same .git back, whatever happens next.
+      if (!undo.replacedGit) Object.assign(undo, { replacedGit: true, backup });
+    } else if (!known) undo.addedRemote = remote;
+    const exposed = await this.exposedIn(source);
+    const next: ProjectRecord = {
+      ...former,
+      undo,
+      publicRemote: remote,
+      accounts: { ...former.accounts, public: account },
+      hold: exposed.length > 0 ? 'history-exposed' : null,
+    };
+    if ((await repositoryState(root)) !== analysis.state)
+      throw new DoublePushError('project-changed', 'The project changed during the preparation.');
+    await writeJson(store.record, { ...former, undo });
+    if (decision.replaceGit) {
+      await renamePatiently(git, path.join(this.workspace, 'old.git'));
+      await renamePatiently(path.join(this.workspace, 'new', '.git'), git);
+    } else if (!known) await source.git(['remote', 'add', '--', remote, url]);
+    await protect({
+      repo: await PublicRepo.open(root),
+      store,
+      deny: this.context.deny,
+      runner: this.context.runner,
+      language: former.language,
+      complete: { gitDir: store.completeGitDir, url: former.privateUrl },
+      hold: next.hold,
+    });
+    await writeJson(store.record, next);
+    return { record: next, exposed };
+  }
+
+  private freshGit(url: string | undefined): Promise<PublicRepo> {
+    return prepareFreshGit({
+      root: this.root,
+      workspace: path.join(this.workspace, 'new'),
+      formerGit: this.analysis.hasGitFolder ? this.git : undefined,
+      url,
+      branch: this.analysis.branch,
+      deny: this.context.deny,
+      access: this.context.publicAccess,
+      signal: this.context.signal,
+    });
   }
 
   private journal(phase: Journal['phase'], record: ProjectRecord): Promise<void> {
@@ -530,11 +600,8 @@ export async function recoverSetups(dataDirectory: string): Promise<string[]> {
     for (const store of await listStores(dataDirectory)) {
       const record = await readJson(store.record, projectRecordSchema);
       if (record) {
-        // Added, or being removed: finish cleaning, without ever leaving the folder without .git.
-        const git = path.join(record.root, '.git');
-        const old = path.join(workspaceOf(record.root, record.id), 'old.git');
-        if ((await exists(old)) && !(await exists(git))) await renamePatiently(old, git);
-        if (await exists(record.root)) await cleanWorkspace(record.root, record.id);
+        // Added, or being changed: finish cleaning.
+        if (await exists(record.root)) await cleanAfterSwap(record.root, record.id);
         await rm(store.journal, { force: true });
         continue;
       }
@@ -581,7 +648,11 @@ export async function removeProject(
             await privateDirectory(workspace);
             await renamePatiently(git, path.join(workspace, 'old.git'));
           }
-          if (record.undo.backup !== null) await renamePatiently(restored, git);
+          if (record.undo.backup !== null) {
+            await renamePatiently(restored, git);
+            // The copy may date from after the project was added.
+            await undoSettings(record);
+          }
         } else if (await exists(git)) {
           if (options.restoreGit) await undoSettings(record);
           else await unprotect(await PublicRepo.open(record.root));
@@ -623,4 +694,55 @@ export async function acknowledgeExposure(
     });
     return next;
   });
+}
+
+/**
+ * Gives a public side to a project that only had a private one. If private files are in .git,
+ * it is rebuilt from the public server, after a verified copy; the complete repository stays.
+ * Stopped half way, the project simply remains without a public side.
+ */
+export async function connectPublic(
+  analysis: Analysis,
+  options: {
+    id: string;
+    url: string;
+    account?: string | undefined;
+    confirmDiverged?: boolean;
+  },
+  context: SetupContext,
+): Promise<SetupResult> {
+  const store = projectStore(context.dataDirectory, options.id);
+  return withLock(store.lock, async () => {
+    const record = await readJson(store.record, projectRecordSchema);
+    if (record?.root !== analysis.root)
+      throw new DoublePushError('invalid-input', 'Unknown project.');
+    if (record.publicRemote !== null)
+      throw new DoublePushError('already-added', 'This project already has a public side.');
+    if (analysis.obstacles.length > 0)
+      throw new DoublePushError('unsupported-project', analysis.obstacles.join(', '));
+    if ((await repositoryState(analysis.root)) !== analysis.state)
+      throw new DoublePushError('project-changed', 'The project changed since it was analysed.');
+    const choices: SetupChoices = {
+      name: record.name,
+      privateUrl: record.privateUrl,
+      publicUrl: options.url,
+      confirmDiverged: options.confirmDiverged ?? false,
+      allowInsecure: record.allowInsecure,
+      language: record.language,
+    };
+    const setup = new Setup(analysis, choices, context, store);
+    try {
+      return await setup.connect(record, options.account ?? null);
+    } finally {
+      await cleanAfterSwap(record.root, record.id);
+    }
+  });
+}
+
+/** Never leaves the folder without .git. */
+async function cleanAfterSwap(root: string, id: string): Promise<void> {
+  const git = path.join(root, '.git');
+  const old = path.join(workspaceOf(root, id), 'old.git');
+  if ((await exists(old)) && !(await exists(git))) await renamePatiently(old, git);
+  await cleanWorkspace(root, id);
 }

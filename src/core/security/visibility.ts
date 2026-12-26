@@ -11,6 +11,8 @@ export async function assertPrivate(check: VisibilityCheck): Promise<void> {
   try {
     visibility = await check();
   } catch (error) {
+    // Blocks just as much, but tells the user what to repair.
+    if (error instanceof DoublePushError) throw error;
     throw new DoublePushError('not-private', 'The visibility could not be verified.', {
       cause: error,
     });

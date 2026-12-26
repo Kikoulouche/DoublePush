@@ -9,7 +9,7 @@ import { listProjects } from '../../src/core/projects/record';
 import { recoverSetups } from '../../src/core/projects/setup';
 import type { Folder } from './folder';
 
-async function bundle(directory: string): Promise<string> {
+export async function bundleChild(directory: string): Promise<string> {
   const outfile = path.join(directory, 'crash-child.mjs');
   await build({
     entryPoints: [fileURLToPath(new URL('./crashChild.ts', import.meta.url))],
@@ -23,12 +23,19 @@ async function bundle(directory: string): Promise<string> {
 }
 
 /** Runs the setup, killed before its n-th action. Returns how many it made if it went to the end. */
-function run(script: string, folder: Folder, from: string, n: number): Promise<number | undefined> {
+export function runChild(
+  script: string,
+  folder: Folder,
+  from: string,
+  n: number,
+  send?: string,
+): Promise<number | undefined> {
   const options = {
     folder: folder.project,
     dataDirectory: folder.context.dataDirectory,
     runner: folder.context.runner,
     choices: folder.choices,
+    ...(send === undefined ? {} : { send }),
   };
   const args = [script, from, String(n), JSON.stringify(options)];
   return new Promise((resolve, reject) => {
@@ -48,8 +55,8 @@ export async function crashEverywhere(
   every: number,
 ): Promise<{ total: number; restored: number; added: number }> {
   const first = await create();
-  const script = await bundle(first.directory);
-  const total = await run(script, first, from, 0);
+  const script = await bundleChild(first.directory);
+  const total = await runChild(script, first, from, 0);
   if (total === undefined) throw new Error('The setup did not finish.');
 
   const points: number[] = [];
@@ -60,7 +67,7 @@ export async function crashEverywhere(
     for (let n = points.shift(); n !== undefined; n = points.shift()) {
       const folder = await create();
       const before = await folder.snapshot();
-      expect(await run(script, folder, from, n), `action ${n}`).toBeUndefined();
+      expect(await runChild(script, folder, from, n), `action ${n}`).toBeUndefined();
 
       const { dataDirectory } = folder.context;
       await recoverSetups(dataDirectory);

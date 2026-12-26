@@ -1,0 +1,5 @@
+import { it } from 'vitest';
+import { crashSending } from '../helpers/crashSend';
+
+// Split in three files that run at the same time: 2 of 3.
+it('loses nothing when a send is killed, from action 4', () => crashSending(4));

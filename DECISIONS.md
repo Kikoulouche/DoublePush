@@ -48,6 +48,25 @@ Chaque choix non imposé par le cahier des charges est noté ici, avec sa raison
 - **Pas encore pris en charge**, avec une explication : sous-modules dans un historique mélangé, copies de travail liées (`git worktree`), historique partiel (`--depth`), `.git` situé ailleurs.
 - **Les fichiers temporaires vont dans `.doublepush/`**, interdit côté public, pour qu'une coupure n'en laisse pas dans le projet.
 
+## Envoi
+
+- **Les deux serveurs sont contactés en même temps**, puis le côté privé part en premier.
+- **Serveur en avance** : rien n'est envoyé de ce côté. Côté public, aucun commit n'est créé, pour ne pas fabriquer un conflit. Côté privé, le travail est enregistré sur la machine.
+- **« Réessayer » ne fait que pousser** ce qui a échoué, même après un redémarrage. Il ne crée aucun commit.
+- **Seuls les côtés en échec sont mémorisés**, pas les fichiers bloqués ni les messages.
+- **Verrou `index.lock` laissé par une coupure** : supprimé dans le dépôt complet si aucun Git n'y travaille. Hors Linux, il doit avoir plus de dix minutes. Celui de `.git` n'est jamais supprimé, car il peut appartenir à l'éditeur.
+
+## Comptes et jetons
+
+- **Git reçoit le jeton par une connexion locale**, ouverte le temps d'une opération et protégée par une clé propre à cette opération. Le jeton n'est ni dans un argument, ni dans une variable, ni dans un fichier. Il n'est donné que pour le dépôt prévu.
+- **Un jeton ne part que vers le serveur pour lequel il a été créé.**
+- **Les messages d'erreur des serveurs sont nettoyés** : Forgejo répète un jeton refusé.
+- **Droits à demander** : Forgejo, `read:user`, `write:user` (pour créer un dépôt) et `write:repository`. GitHub (jeton classique), `repo` et `workflow`.
+- **Visibilité** : la réponse doit porter sur le dépôt qui recevra vraiment les fichiers. Sans compte, la parole de l'utilisateur est vérifiée : un dépôt lisible sans mot de passe est refusé, sauf s'il a accepté une adresse locale.
+- **Certificat interne** : ajouté aux autorités reconnues. La vérification est forcée, même si Git est réglé pour l'ignorer.
+- **Version de l'API GitHub** : `2026-03-10`.
+- **Création de dépôts** : dans le compte personnel seulement, pas encore dans une organisation.
+
 ## Limites connues
 
 - `git push --no-verify` ignore tout hook. Aucun programme local ne peut l'empêcher.
@@ -55,9 +74,10 @@ Chaque choix non imposé par le cahier des charges est noté ici, avec sa raison
 - Entre un `npm install` qui réinstalle Husky et la vérification suivante de DoublePush, notre hook n'est plus actif. Même chose si un projet qui utilise `core.hooksPath` est déplacé.
 - Un dépôt Git imbriqué n'est pas sauvegardé : il est signalé.
 
-## À faire en phase 3
+- Ajouter plus tard un côté public à un projet « privé seulement » est testé, mais pas avec une coupure à chaque étape comme l'ajout d'un projet.
+- GitHub est testé avec un faux serveur, à partir de sa documentation. Forgejo l'est avec un vrai serveur temporaire.
 
-- Création du dépôt public depuis l'application (cas D), privé par défaut : elle demande la connexion à GitHub. La phase 2 accepte l'adresse d'un dépôt existant, ou « privé seulement ».
-- Ajouter un côté public à un projet « privé seulement » sans devoir le retirer.
-- Un commit public fait ailleurs, sans aucun fichier nouveau côté privé, ne crée pas de commit complet : la ligne `Commit-Public` du dernier commit devient alors ancienne.
-- Nettoyage d'un `index.lock` laissé par une fermeture forcée.
+## À faire en phase 5
+
+- Un commit public fait ailleurs, sans aucun fichier nouveau côté privé, ne crée pas de commit complet, pour éviter les commits vides. La ligne `Commit-Public` est alors ancienne : la récupération devra avancer jusqu'au commit public qui correspond aux fichiers.
+- Vérifier l'historique public reçu quand l'adresse vient d'être ajoutée et que le serveur est en avance.

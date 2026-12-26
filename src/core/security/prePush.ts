@@ -1,4 +1,6 @@
+import { inheritedAuth, OWN_AUTH, type GitAuth } from '../credentials/auth';
 import { DoublePushError } from '../errors';
+import { listServer } from '../git/remote';
 import { isOid, ZERO_OID } from '../git/objects';
 import { PublicRepo } from '../git/publicRepo';
 import { readJson } from '../storage/files';
@@ -10,14 +12,14 @@ import { hookContextSchema } from './protect';
 import { formatFailure, formatFindings, formatHold } from './report';
 
 /** The commits a server says it has. An empty answer only means that more will be checked. */
-export async function serverTips(repo: PublicRepo, url: string): Promise<string[]> {
+export async function serverTips(
+  repo: PublicRepo,
+  url: string,
+  auth: GitAuth = OWN_AUTH,
+): Promise<string[]> {
   try {
-    const { stdout } = await repo.git(['ls-remote', '--quiet', '--', url], { timeoutMs: 15_000 });
-    return stdout
-      .toString('utf8')
-      .split('\n')
-      .map((line) => line.split('\t')[0] ?? '')
-      .filter(isOid);
+    const signal = AbortSignal.timeout(15_000);
+    return (await listServer(url, { cwd: repo.root, auth, signal })).map(([oid]) => oid);
   } catch {
     return [];
   }
@@ -62,7 +64,7 @@ export async function checkPrePush(options: {
     const { refs, known, hasNew } = parseRefs(options.input);
     if (refs.length === 0) return { allowed: true, report: '' };
     if (context.hold) return { allowed: false, report: formatHold(language) };
-    if (hasNew) known.push(...(await serverTips(repo, options.url)));
+    if (hasNew) known.push(...(await serverTips(repo, options.url, inheritedAuth())));
 
     const guard = await PublicGuard.create({
       repo,

@@ -28,6 +28,12 @@ export const projectRecordSchema = z.strictObject({
   situation: z.enum(['clean', 'mixed', 'empty']),
   language: z.enum(['fr', 'en']),
   privateUrl: z.string().min(1),
+  /** Identifiers of the accounts to use. null: the user's own Git settings. */
+  accounts: z.strictObject({ private: z.string().nullable(), public: z.string().nullable() }),
+  /** For a server whose visibility cannot be asked: the user stated that it is private. */
+  privateConfirmed: z.boolean(),
+  /** The user agreed to plain HTTP or to a folder, for a local server or a VPN. */
+  allowInsecure: z.boolean(),
   /** null: private side only. */
   publicRemote: z.string().nullable(),
   branch: branchSchema,

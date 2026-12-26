@@ -24,7 +24,16 @@ export type ErrorCode =
   | 'public-branch-missing'
   | 'copy-failed'
   | 'disk-full'
-  | 'folder-busy';
+  | 'folder-busy'
+  | 'repository-busy'
+  | 'server-unreachable'
+  | 'authentication-failed'
+  | 'missing-permission'
+  | 'repository-missing'
+  | 'name-taken'
+  | 'push-rejected'
+  | 'certificate-refused'
+  | 'server-error';
 
 /** An error the interface can translate: the code is stable, the message is for developers. */
 export class DoublePushError extends Error {
