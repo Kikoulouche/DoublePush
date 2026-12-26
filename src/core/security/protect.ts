@@ -1,0 +1,178 @@
+import { mkdir, readdir, rename, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { z } from 'zod';
+import type { PublicRepo } from '../git/publicRepo';
+import type { ProjectStore } from '../storage/projectStore';
+import { privateDirectory, readIfPresent, writeAtomic, writeJson } from '../storage/files';
+import type { DenyList } from './denylist';
+import { HOOK_MARK, publicHook, relayHook, shellQuote, type HookRunner } from './hookScript';
+
+export const hookContextSchema = z.strictObject({
+  version: z.literal(1),
+  root: z.string().min(1),
+  language: z.enum(['fr', 'en']),
+  forbidden: z.array(z.string()),
+  allowances: z.string().min(1),
+  complete: z.strictObject({ gitDir: z.string().min(1), url: z.string().min(1) }).nullable(),
+});
+
+export type HookContext = z.infer<typeof hookContextSchema>;
+
+const BEGIN = '# >>> DoublePush: never publish these files';
+const END = '# <<< DoublePush';
+const PREVIOUS = 'pre-push.before-doublepush';
+
+const RELAYED = [
+  'applypatch-msg',
+  'pre-applypatch',
+  'post-applypatch',
+  'pre-commit',
+  'pre-merge-commit',
+  'prepare-commit-msg',
+  'commit-msg',
+  'post-commit',
+  'pre-rebase',
+  'post-checkout',
+  'post-merge',
+  'post-rewrite',
+  'pre-auto-gc',
+  'sendemail-validate',
+];
+/** Called very often, or changing Git's behaviour by existing: relayed only when in use. */
+const RELAYED_IF_PRESENT = [
+  'reference-transaction',
+  'post-index-change',
+  'pre-receive',
+  'update',
+  'post-receive',
+  'post-update',
+  'push-to-checkout',
+  'proc-receive',
+];
+
+/** Barrier 2, seen by every Git client. Lines written by the user are kept. */
+export async function writeExcludes(repo: PublicRepo, deny: DenyList): Promise<void> {
+  const file = await repo.gitPath('info/exclude');
+  const current = (await readIfPresent(file)) ?? '';
+  const block = [BEGIN, ...deny.toGitExclude(), END].join('\n');
+  const start = current.indexOf(BEGIN);
+  const end = current.indexOf(END, start);
+  const own =
+    start !== -1 && end !== -1
+      ? current.slice(0, start) + current.slice(end + END.length).replace(/^\r?\n/, '')
+      : current;
+  // Last, because the last matching rule wins.
+  const separator = own === '' || own.endsWith('\n') ? '' : '\n';
+  const next = `${own}${separator}${block}\n`;
+  if (next === current) return;
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeAtomic(file, next, 0o644);
+}
+
+async function writeHook(file: string, content: string): Promise<boolean> {
+  const executable =
+    process.platform === 'win32' ||
+    (((await stat(file).catch(() => undefined))?.mode ?? 0) & 0o100) !== 0;
+  if (executable && (await readIfPresent(file)) === content) return false;
+  await writeAtomic(file, content, 0o755);
+  return true;
+}
+
+/** Usual case: .git/hooks. An existing hook is renamed, then called after the check. */
+async function installInDefaultFolder(
+  common: string,
+  runner: HookRunner,
+  contextFile: string,
+): Promise<boolean> {
+  const hooks = path.join(common, 'hooks');
+  await mkdir(hooks, { recursive: true });
+  const file = path.join(hooks, 'pre-push');
+  const existing = await readIfPresent(file);
+  if (existing !== undefined && !existing.includes(HOOK_MARK)) {
+    const previous = path.join(hooks, PREVIOUS);
+    // Another tool replaced our hook: its new version wins, the older one is kept aside.
+    if ((await readIfPresent(previous)) !== undefined)
+      await rename(previous, `${previous}.${Date.now()}`);
+    await rename(file, previous);
+  }
+  // Relative to the hook, so that the project can be moved.
+  return writeHook(file, publicHook(runner, contextFile, `"$(dirname "$0")/${PREVIOUS}"`));
+}
+
+/** core.hooksPath is in use (Husky, for instance): its folder is relayed, never modified. */
+async function installInOwnFolder(
+  repo: PublicRepo,
+  own: string,
+  previous: string,
+  runner: HookRunner,
+  contextFile: string,
+): Promise<boolean> {
+  await mkdir(own, { recursive: true });
+  const present = new Set(
+    await readdir(path.resolve(repo.root, previous)).catch((): string[] => []),
+  );
+  const target = (name: string): string => shellQuote(`${previous}/${name}`);
+  let changed = await writeHook(
+    path.join(own, 'pre-push'),
+    publicHook(runner, contextFile, target('pre-push')),
+  );
+  for (const name of [...RELAYED, ...RELAYED_IF_PRESENT.filter((item) => present.has(item))])
+    changed = (await writeHook(path.join(own, name), relayHook(target(name)))) || changed;
+  return changed;
+}
+
+/** Barrier 5. Returns true when something had to be installed or repaired. */
+export async function ensureHook(
+  repo: PublicRepo,
+  runner: HookRunner,
+  contextFile: string,
+): Promise<boolean> {
+  const common = await repo.commonDirectory();
+  const own = path.join(common, 'doublepush', 'hooks');
+  const get = ['config', '--type=path', '--get'];
+  const read = async (args: readonly string[]): Promise<string | undefined> => {
+    const { code, stdout } = await repo.git(args, { okCodes: [1] });
+    return code === 0 ? stdout.toString('utf8').replace(/\r?\n$/, '') : undefined;
+  };
+
+  const effective = await read([...get, 'core.hooksPath']);
+  if (effective === undefined || effective === '')
+    return installInDefaultFolder(common, runner, contextFile);
+
+  const isOwn = path.relative(path.resolve(repo.root, effective), own) === '';
+  let previous = isOwn ? await read([...get, 'doublepush.previousHooksPath']) : effective;
+  previous ??= path.join(common, 'hooks');
+  if (!isOwn) {
+    // Remembered so that removing the project can put everything back.
+    const wasLocal = (await read(['config', '--local', '--get', 'core.hooksPath'])) !== undefined;
+    await repo.git(['config', '--local', 'doublepush.previousHooksPath', previous]);
+    await repo.git(['config', '--local', 'doublepush.previousHooksWereLocal', String(wasLocal)]);
+  }
+  const changed = await installInOwnFolder(repo, own, previous, runner, contextFile);
+  if (!isOwn) await repo.git(['config', '--local', 'core.hooksPath', own]);
+  return changed || !isOwn;
+}
+
+/** Puts the lasting protections in place, or back in place. Run before every operation. */
+export async function protect(options: {
+  repo: PublicRepo;
+  store: ProjectStore;
+  deny: DenyList;
+  runner: HookRunner;
+  language: 'fr' | 'en';
+  complete: { gitDir: string; url: string } | null;
+}): Promise<{ hookRepaired: boolean }> {
+  const { repo, store, deny, runner, language, complete } = options;
+  await privateDirectory(store.directory);
+  const context: HookContext = {
+    version: 1,
+    root: repo.root,
+    language,
+    forbidden: [...deny.patterns],
+    allowances: store.allowances,
+    complete,
+  };
+  await writeJson(store.hookContext, context);
+  await writeExcludes(repo, deny);
+  return { hookRepaired: await ensureHook(repo, runner, store.hookContext) };
+}

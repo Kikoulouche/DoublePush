@@ -1,0 +1,68 @@
+/* DoublePush : variables de la charte. Source : themes.json */
+:root,
+[data-theme="petrole"] {
+  color-scheme: dark;
+  --dp-fond: #0E1A21;
+  --dp-surface: #16262F;
+  --dp-surface-2: #1E323D;
+  --dp-bordure: #5F7C89;
+  --dp-separateur: #2C4450;
+  --dp-texte: #EAF1EF;
+  --dp-texte-doux: #A3B7BA;
+  --dp-public: #3CC4B0;
+  --dp-public-fond: #12393A;
+  --dp-prive: #F2A93B;
+  --dp-prive-fond: #3B2D14;
+  --dp-danger: #FF8A7C;
+  --dp-danger-fond: #44201D;
+  --dp-succes: #86D374;
+  --dp-accent: #3CC4B0;
+  --dp-sur-accent: #0E1A21;
+  --dp-focus: #8FD8FF;
+}
+[data-theme="brume"] {
+  color-scheme: light;
+  --dp-fond: #F3F6F4;
+  --dp-surface: #FFFFFF;
+  --dp-surface-2: #E8EEEB;
+  --dp-bordure: #788B8F;
+  --dp-separateur: #CBD7D3;
+  --dp-texte: #12212B;
+  --dp-texte-doux: #51666C;
+  --dp-public: #0B6F63;
+  --dp-public-fond: #D9F1EC;
+  --dp-prive: #8A5200;
+  --dp-prive-fond: #FCEBCB;
+  --dp-danger: #B3261E;
+  --dp-danger-fond: #FBE3E0;
+  --dp-succes: #2F6B22;
+  --dp-accent: #0B6F63;
+  --dp-sur-accent: #FFFFFF;
+  --dp-focus: #0B62A8;
+}
+[data-theme="contraste"] {
+  color-scheme: dark;
+  --dp-fond: #000000;
+  --dp-surface: #000000;
+  --dp-surface-2: #1A1A1A;
+  --dp-bordure: #FFFFFF;
+  --dp-separateur: #FFFFFF;
+  --dp-texte: #FFFFFF;
+  --dp-texte-doux: #E6E6E6;
+  --dp-public: #5FF0DA;
+  --dp-public-fond: #000000;
+  --dp-prive: #FFC861;
+  --dp-prive-fond: #000000;
+  --dp-danger: #FF9E93;
+  --dp-danger-fond: #000000;
+  --dp-succes: #A5F28F;
+  --dp-accent: #5FF0DA;
+  --dp-sur-accent: #000000;
+  --dp-focus: #FFFF66;
+}
+:root {
+  --dp-police: "IBM Plex Sans", system-ui, sans-serif;
+  --dp-police-code: "IBM Plex Mono", ui-monospace, monospace;
+  --dp-rayon: 8px;
+  --dp-espace: 4px;
+}
