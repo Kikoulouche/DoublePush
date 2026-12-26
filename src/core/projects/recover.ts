@@ -4,7 +4,8 @@ import path from 'node:path';
 import { z } from 'zod';
 import { withCredentials } from '../credentials/server';
 import { DoublePushError } from '../errors';
-import { CompleteRepo, DEFAULT_EXCLUSIONS, REMOTE } from '../git/completeRepo';
+import { CompleteRepo, REMOTE } from '../git/completeRepo';
+import { DEFAULT_EXCLUSIONS } from '../git/defaultExclusions';
 import { filesOf, isAncestor, LOAD_ANY_NAME, publicCommitsOf } from '../git/merge';
 import { isOid, type RunGit } from '../git/objects';
 import { PublicRepo } from '../git/publicRepo';
@@ -59,6 +60,8 @@ export interface RecoveryChoices {
   privateConfirmed?: boolean;
   /** The user read that the public repository does not match what was recovered. */
   confirmDiverged?: boolean;
+  /** For a project that does not say which ones it wants. */
+  exclusions?: readonly string[];
   language: 'fr' | 'en';
 }
 
@@ -258,13 +261,19 @@ export async function placeProject(
       if (published !== null) await align(repo, complete, published, choices.confirmDiverged);
       await writeFiles(repo, complete, platform);
 
+      const text = await readIfPresent(path.join(temporary, PROJECT_FILE));
+      const file = text === undefined ? undefined : parseProjectFile(text);
+      const forbidden = file?.forbidden ?? [];
       const allowances = await Allowances.load(store.allowances);
       const exposed =
         publicUrl === null
           ? []
-          : await exposedInHistory({ repo, deny: context.deny, allowances, signal });
-      const text = await readIfPresent(path.join(temporary, PROJECT_FILE));
-      const file = text === undefined ? undefined : parseProjectFile(text);
+          : await exposedInHistory({
+              repo,
+              deny: context.deny.with(forbidden),
+              allowances,
+              signal,
+            });
       const record = projectRecordSchema.parse({
         version: 1,
         id,
@@ -282,7 +291,8 @@ export async function placeProject(
         allowInsecure,
         publicRemote: publicUrl === null ? null : 'origin',
         branch,
-        exclusions: [...(file?.exclusions ?? DEFAULT_EXCLUSIONS)],
+        exclusions: [...(file?.exclusions ?? choices.exclusions ?? DEFAULT_EXCLUSIONS)],
+        forbidden,
         hold: exposed.length > 0 ? 'history-exposed' : null,
         undo: {
           backup: null,
@@ -375,7 +385,7 @@ async function finish(
   await protect({
     repo,
     store,
-    deny: context.deny,
+    deny: context.deny.with(record.forbidden),
     runner: context.runner,
     language: record.language,
     complete: { gitDir: store.completeGitDir, url: privateUrl },

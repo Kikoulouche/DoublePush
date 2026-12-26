@@ -148,6 +148,7 @@ it.runIf(process.platform === 'linux')('keeps the tokens in the keyring', async 
   expect((await stat(file)).mode & 0o077).toBe(0);
   await test.restart();
   await test.page.getByRole('button', { name: 'Settings' }).click();
+  await test.page.getByRole('tab', { name: 'Accounts' }).click();
   await test.page.getByRole('button', { name: 'Test' }).first().click();
   await test.page.getByRole('status').getByText('me').waitFor();
 });

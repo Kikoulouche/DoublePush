@@ -15,6 +15,17 @@ import { startForge, type Forge } from './forge';
 import { hookRunner } from './sandbox';
 import { credentialHelper } from './world';
 
+export interface DesktopWorld {
+  focused: boolean;
+  notified: [string, string][];
+  started: { file: string; args: readonly string[]; cwd: string }[];
+  /** The file the user would choose. */
+  document: string | undefined;
+  saved: { name: string; content: string }[];
+  program: string | undefined;
+  startFolders: (string | undefined)[];
+}
+
 /** The whole application but its window, with two hosting services. */
 export interface TestService {
   folder: Folder;
@@ -25,6 +36,8 @@ export interface TestService {
   steps: StepEvent[];
   opened: string[];
   desktop: Desktop;
+  /** What the desktop was asked, and what it will answer. */
+  world: DesktopWorld;
   call: <M extends Method>(method: M, input?: Input<M>) => Promise<Outputs[M]>;
   fails: <M extends Method>(method: M, input?: Input<M>) => Promise<Failure>;
   accounts: { home: string; site: string };
@@ -46,8 +59,35 @@ export async function createService(
   const secrets = new MemorySecretStore();
   const steps: StepEvent[] = [];
   const opened: string[] = [];
+  const world: DesktopWorld = {
+    focused: true,
+    notified: [],
+    started: [],
+    document: undefined,
+    saved: [],
+    program: undefined,
+    startFolders: [],
+  };
   const desktop: Desktop = {
-    chooseFolder: () => Promise.resolve(folder.project),
+    chooseFolder: (first) => {
+      world.startFolders.push(first);
+      return Promise.resolve(folder.project);
+    },
+    chooseProgram: () => Promise.resolve(world.program),
+    start: ({ file, args }, cwd) => {
+      world.started.push({ file, args, cwd });
+      return Promise.resolve();
+    },
+    openDocument: () => Promise.resolve(world.document),
+    saveDocument: (name, content) => {
+      world.saved.push({ name, content });
+      return Promise.resolve(true);
+    },
+    isFocused: () => world.focused,
+    notify: (title, text) => {
+      world.notified.push([title, text]);
+      return true;
+    },
     chooseCertificate: () => Promise.resolve(undefined),
     openFolder: (target) => {
       opened.push(target);
@@ -85,6 +125,7 @@ export async function createService(
     steps,
     opened,
     desktop,
+    world,
     call: async <M extends Method>(method: M, input?: Input<M>) => {
       const answer = await test.service.call(method, input);
       if ('failure' in answer) throw new Error(`${method}: ${JSON.stringify(answer.failure)}`);

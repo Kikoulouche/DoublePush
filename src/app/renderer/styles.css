@@ -28,6 +28,45 @@
 }
 
 /* Every colour comes from the theme: Tailwind's own palette is not available. */
+/* Projects in columns, only when there is room for all those that were chosen. */
+@custom-variant lined {
+  @container (min-width: 30rem) {
+    [data-columns='1'] & {
+      @slot;
+    }
+  }
+  @container (min-width: 40rem) {
+    [data-columns='2'] & {
+      @slot;
+    }
+  }
+  @container (min-width: 52rem) {
+    [data-columns='3'] & {
+      @slot;
+    }
+  }
+  @container (min-width: 62rem) {
+    [data-columns='4'] & {
+      @slot;
+    }
+  }
+  @container (min-width: 72rem) {
+    [data-columns='5'] & {
+      @slot;
+    }
+  }
+  @container (min-width: 82rem) {
+    [data-columns='6'] & {
+      @slot;
+    }
+  }
+  @container (min-width: 96rem) {
+    [data-columns='7'] & {
+      @slot;
+    }
+  }
+}
+
 @theme inline {
   --color-*: initial;
   --color-ground: var(--dp-fond);
@@ -49,6 +88,10 @@
   --font-sans: var(--dp-police);
   --font-mono: var(--dp-police-code);
   --radius-dp: var(--dp-rayon);
+  --radius-card: calc(var(--dp-rayon) * 1.5);
+  --radius-box: calc(var(--dp-rayon) * 1.25);
+  --radius-lane: calc(var(--dp-rayon) * 0.875);
+  --radius-chip: calc(var(--dp-rayon) * 0.75);
 }
 
 @layer base {
@@ -60,6 +103,22 @@
   }
   html[data-text-size='larger'] {
     font-size: 20px;
+  }
+  html[data-font='system'] {
+    --dp-police: system-ui, sans-serif;
+  }
+  html[data-font='mono'] {
+    --dp-police: var(--dp-police-code);
+  }
+  /* Every distance is a multiple of this one. */
+  html[data-density='compact'] {
+    --spacing: 0.2rem;
+  }
+  html[data-corners='square'] {
+    --dp-rayon: 0px;
+  }
+  html[data-corners='round'] {
+    --dp-rayon: 14px;
   }
   body {
     background: var(--dp-fond);
@@ -113,6 +172,17 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+html[data-motion='none'] {
+  &,
   *,
   ::before,
   ::after {

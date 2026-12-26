@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { Failure } from '../../shared/contract';
+import type { ShortcutAction } from '../../shared/shortcuts';
 import { useApp } from '../context';
 import { Icon, type IconName } from './icons';
 
@@ -25,6 +26,7 @@ export function Button({
   look = 'plain',
   icon,
   busy = false,
+  shortcut,
   children,
   className = '',
   ...rest
@@ -32,11 +34,17 @@ export function Button({
   look?: keyof typeof BUTTONS;
   icon?: IconName;
   busy?: boolean;
+  /** Told to those who point at the button, and to screen readers. */
+  shortcut?: ShortcutAction;
 } & ComponentProps<'button'>): ReactNode {
   const size = look === 'quiet' ? 'px-1 py-1' : 'px-4 py-2';
+  const { settings } = useApp();
+  const keys = shortcut === undefined ? '' : settings.shortcuts[shortcut];
   return (
     <button
       type="button"
+      title={keys === '' ? undefined : keys}
+      aria-keyshortcuts={keys === '' ? undefined : keys.replace('Ctrl', 'Control')}
       {...rest}
       disabled={rest.disabled === true || busy}
       className={`inline-flex items-center justify-center gap-2 rounded-dp font-semibold transition-[background-color,filter] disabled:opacity-60 ${size} ${BUTTONS[look]} ${className}`}
@@ -315,7 +323,7 @@ export function Dialog({
         event.preventDefault();
         onClose();
       }}
-      className="m-auto w-[min(34rem,calc(100vw-3rem))] rounded-[12px] border border-line bg-surface p-6 text-ink"
+      className="m-auto w-[min(34rem,calc(100vw-3rem))] rounded-card border border-line bg-surface p-6 text-ink"
     >
       <h2 id={id} className="mb-3 text-[1.2rem]">
         {title}
@@ -435,7 +443,7 @@ export function LaneTitle({ side }: { side: 'private' | 'public' }): ReactNode {
   const look =
     side === 'private' ? 'bg-private-ground text-private' : 'bg-public-ground text-public';
   return (
-    <h2 className={`flex items-center gap-2 rounded-[7px] px-3 py-1.5 ${look}`}>
+    <h2 className={`flex items-center gap-2 rounded-lane px-3 py-1.5 ${look}`}>
       <Icon name={side === 'private' ? 'lock' : 'globe'} />
       {t(`side.${side}`)}
     </h2>
@@ -444,6 +452,6 @@ export function LaneTitle({ side }: { side: 'private' | 'public' }): ReactNode {
 
 export function Branch({ name }: { name: string }): ReactNode {
   return (
-    <code className="rounded-[6px] bg-raised px-2 py-0.5 font-mono text-[0.87rem]">{name}</code>
+    <code className="rounded-chip bg-raised px-2 py-0.5 font-mono text-[0.87rem]">{name}</code>
   );
 }

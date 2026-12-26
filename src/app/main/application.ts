@@ -5,25 +5,31 @@ import {
   ipcMain,
   Menu,
   nativeTheme,
+  Notification,
   protocol,
   safeStorage,
   session,
   shell,
 } from 'electron';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import themes from '../../../charte/themes.json';
 import { translate, type Language, type TextKey } from '../../i18n';
 import { executable } from '../../platform/desktop';
 import { configDirectory, dataDirectory } from '../../platform/paths';
-import type { Settings } from '../shared/contract';
+import { openProgram } from '../../platform/tools';
+import type { Settings } from '../shared/schema';
+import { DEFAULTS } from '../shared/settings';
+import { themeOf } from '../shared/theme';
 import { openSecretStore } from './keyring';
 import { isOwnPage, ORIGIN, SCHEME, servePage } from './pages';
 import { Service } from './service';
-import { DEFAULTS, SettingsFile } from './settings';
+import { SettingsFile } from './settings';
 
 const file = (name: string): string => fileURLToPath(new URL(name, import.meta.url));
 const MAXIMUM_CERTIFICATE = 65_536;
+const MAXIMUM_DOCUMENT = 1_000_000;
+
+const JSON_FILES = [{ name: 'JSON', extensions: ['json'] }];
 
 /** Must be called before the application is ready. */
 export function registerScheme(): void {
@@ -35,10 +41,10 @@ export function registerScheme(): void {
 const systemLanguage = (): Language =>
   app.getPreferredSystemLanguages()[0]?.toLowerCase().startsWith('fr') ? 'fr' : 'en';
 
-function backgroundOf({ theme }: Settings): string {
-  if (theme !== 'system') return themes[theme].couleurs.fond;
-  if (nativeTheme.shouldUseHighContrastColors) return themes.contraste.couleurs.fond;
-  return themes[nativeTheme.shouldUseDarkColors ? 'petrole' : 'brume'].couleurs.fond;
+function backgroundOf({ theme, customThemes }: Settings): string {
+  const usual = nativeTheme.shouldUseDarkColors ? 'petrole' : 'brume';
+  const system = nativeTheme.shouldUseHighContrastColors ? 'contraste' : usual;
+  return themeOf(theme, system, customThemes).couleurs.fond;
 }
 
 /** Nothing but the interface can be loaded, and it gets no permission. */
@@ -87,6 +93,12 @@ export async function startApplication(): Promise<void> {
     return canceled ? undefined : filePaths[0];
   };
 
+  const show = (): void => {
+    if (!window) return;
+    if (window.isMinimized()) window.restore();
+    window.focus();
+  };
+
   const service = new Service({
     dataDirectory: dataDirectory(),
     configDirectory: configDirectory(),
@@ -97,8 +109,41 @@ export async function startApplication(): Promise<void> {
     version: app.getVersion(),
     systemLanguage: systemLanguage(),
     desktop: {
-      chooseFolder: async () =>
-        choose({ title: await text('dialog.folder'), properties: ['openDirectory'] }),
+      chooseFolder: async (start) =>
+        choose({
+          title: await text('dialog.folder'),
+          properties: ['openDirectory'],
+          ...(start === undefined ? {} : { defaultPath: start }),
+        }),
+      chooseProgram: async () =>
+        choose({ title: await text('dialog.program'), properties: ['openFile'] }),
+      start: (program, cwd) => openProgram(program, { cwd }),
+      openDocument: async () => {
+        const chosen = await choose({
+          title: await text('dialog.document'),
+          properties: ['openFile'],
+          filters: JSON_FILES,
+        });
+        if (chosen === undefined) return undefined;
+        return (await stat(chosen)).size > MAXIMUM_DOCUMENT ? '' : readFile(chosen, 'utf8');
+      },
+      saveDocument: async (name, content) => {
+        const options = { defaultPath: name, filters: JSON_FILES };
+        const { canceled, filePath } = await (window
+          ? dialog.showSaveDialog(window, options)
+          : dialog.showSaveDialog(options));
+        if (canceled || filePath === '') return false;
+        await writeFile(filePath, content, { mode: 0o600 });
+        return true;
+      },
+      isFocused: () => window?.isFocused() ?? false,
+      notify: (title, body) => {
+        if (!Notification.isSupported()) return false;
+        const notification = new Notification({ title, body, icon: file('./icon.png') });
+        notification.on('click', show);
+        notification.show();
+        return true;
+      },
       chooseCertificate: async () => {
         const chosen = await choose({
           title: await text('dialog.certificate'),
@@ -178,11 +223,7 @@ export async function startApplication(): Promise<void> {
     current.destroy();
   };
 
-  app.on('second-instance', () => {
-    if (!window) return;
-    if (window.isMinimized()) window.restore();
-    window.focus();
-  });
+  app.on('second-instance', show);
   app.on('window-all-closed', () => {
     app.quit();
   });

@@ -8,6 +8,7 @@ const valid = {
   publicUrl: 'https://forge.example/me/shop.git',
   branch: 'feature/new-page',
   exclusions: ['node_modules/'],
+  forbidden: ['*.secret'],
 };
 
 describe('.doublepush.json', () => {

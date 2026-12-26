@@ -40,7 +40,10 @@ export type ErrorCode =
   | 'unsafe-content'
   | 'conflict-unresolved'
   | 'nothing-to-recover'
-  | 'command-failed';
+  | 'command-failed'
+  | 'values-locked'
+  | 'program-missing'
+  | 'invalid-file';
 
 /** An error the interface can translate: the code is stable, the message is for developers. */
 export class DoublePushError extends Error {

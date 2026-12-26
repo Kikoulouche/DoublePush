@@ -73,7 +73,13 @@ describe('the settings of a project', () => {
     const test = await createService();
     const { id } = await test.add();
     await test.folder.write('big/video.raw', 'x');
-    const change = { id, name: 'Boutique', group: ' Clients ', exclusions: ['big/'] };
+    const change = {
+      id,
+      name: 'Boutique',
+      group: ' Clients ',
+      exclusions: ['big/'],
+      forbidden: [],
+    };
     const project = await test.call('project.update', change);
     expect(project).toMatchObject({ name: 'Boutique', group: 'Clients', exclusions: ['big/'] });
     expect(project.preview.private.map((file) => file.path)).not.toContain('big/video.raw');

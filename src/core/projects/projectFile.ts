@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { assertServerUrl } from '../git/url';
+import { isForbiddenPattern } from '../security/denylist';
 
 export const PROJECT_FILE = '.doublepush.json';
 const MAXIMUM_LENGTH = 100_000;
@@ -36,6 +37,8 @@ export const projectFileSchema = z.strictObject({
   publicUrl: oneLine(500).refine(isPublicAddress).nullable(),
   branch: branchSchema,
   exclusions: z.array(oneLine(300).min(1)).max(500),
+  /** Added to the forbidden list. It can only make it longer, on the machines that receive it. */
+  forbidden: z.array(z.string().refine(isForbiddenPattern)).max(200).default([]),
 });
 
 export type ProjectFile = z.infer<typeof projectFileSchema>;

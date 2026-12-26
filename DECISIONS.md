@@ -68,7 +68,7 @@ Chaque choix non imposé par le cahier des charges est noté ici, avec sa raison
 - **Secret reçu avec l'historique public** : le côté public se ferme, comme à l'ajout d'un projet.
 - **`.env` comparé clé par clé** : une clé changée d'un seul côté est reprise sans question. Un fichier avec une clé en double est traité comme un fichier ordinaire.
 - **L'éditeur ouvre une copie en `.txt`** : ouvrir `script.bat` ou `app.js` pourrait les lancer sous Windows.
-- **De `.doublepush.json`, seuls le nom et les exclusions s'appliquent** en récupérant. L'adresse publique n'est qu'une proposition à confirmer.
+- **De `.doublepush.json`, seuls le nom, les exclusions et les noms interdits s'appliquent** en récupérant. Les noms interdits reçus s'ajoutent, sans jamais en retirer. L'adresse publique n'est qu'une proposition à confirmer.
 - **Un projet récupéré est préparé dans un dossier voisin**, qui prend son nom définitif en une étape : il est complet, ou absent.
 - **Noms impossibles sous Windows** : laissés dans les dépôts et marqués pour ne pas passer pour supprimés. Les noms équivalents à `.git` sont refusés sur tous les systèmes.
 - **Dépendances** : la commande vient d'une liste fixe, jamais du projet, et ne part qu'après accord. Sous Windows, les outils qui n'existent qu'en `.cmd` (pnpm, yarn) ne sont pas proposés, car il faudrait un shell.
@@ -94,7 +94,22 @@ Chaque choix non imposé par le cahier des charges est noté ici, avec sa raison
 - **Le journal garde 300 opérations**, sans secret. « Copier le rapport » retire aussi les noms de projets, les chemins et les adresses.
 - **Les listes longues s'affichent par morceaux**, pour rester fluides.
 - **Tests de la vraie fenêtre** : Vitest et `playwright-core`, pour partager les outils des autres tests. Sous Linux, `scripts/virtual-screen.sh` les fait tourner sur un écran et un bus privés : ni le bureau ni le trousseau de l'utilisateur ne sont touchés.
-- **Pas encore affiché, car pas encore fait** : récupération depuis une autre machine (phase 5), éditeur de thème (phase 6), icône près de l'horloge, rappels et versions (phase 7).
+- **Pas encore affiché, car pas encore fait** : lancement avec le système, icône près de l'horloge, rappels et versions (phase 7), canal de mise à jour (phase 8).
+
+## Personnalisation
+
+- **La liste interdite ne peut que s'allonger.** Un ajout vaut pour tous les projets ou pour un seul, et le contrôle avant push le connaît aussitôt, même si le projet n'est pas ouvert. Un ajout l'emporte sur les exceptions comme `.env.example`. Trois `*` au plus par nom, pour rester rapide.
+- **Les exclusions globales servent aux nouveaux projets.** Une case applique les mêmes changements aux projets existants, sans toucher à leurs propres exclusions.
+- **Commandes avant et après l'envoi** : tapées dans l'application, montrées en entier avant accord, enregistrées sur cette machine seulement. Ni `.doublepush.json` ni un fichier de réglages ne peut en apporter. Pas de shell : `&&`, `|` ou `>` sont refusés avec une explication.
+- **Une commande « avant » qui échoue bloque le côté public seulement.** La sauvegarde privée continue, selon la règle n° 1. Les barrières sont vérifiées après les commandes. Une commande « après » ne part que si tout a réussi.
+- **Auteur des versions** : celui du projet, sinon du compte, sinon de DoublePush, sinon de Git. Il peut donc différer entre les deux dépôts.
+- **Fichier de réglages** : sans comptes, jetons, projets, commandes, programmes ni chemins, et sans la durée des sauvegardes, qui en supprime. À l'import, il ajoute des noms interdits et peut verrouiller les valeurs, jamais l'inverse.
+- **Thèmes** : dix-sept couleurs, un nom et une base claire ou sombre. Tout autre champ fait refuser le fichier. Un contraste insuffisant, ou des couleurs « public » et « privé » trop proches, donnent un avertissement sans bloquer.
+- **L'apparence est globale.** Les réglages d'envoi, d'auteur et de notifications peuvent être remplacés par projet.
+- **Verrouillage des valeurs** : un interrupteur, sans mot de passe. Il protège d'un regard, pas d'une personne qui utilise la session.
+- **Sauvegardes** : gardées sans limite par défaut. Celle qui permet de rendre au projet son `.git` d'origine n'est jamais supprimée tant que le projet est là.
+- **Éditeur et terminal** : pris dans une liste connue ou choisis dans la fenêtre du système. La page ne peut pas nommer un programme.
+- **Notifications** : seulement quand la fenêtre n'est pas au premier plan, avec le nom du projet et rien d'autre.
 
 ## Trousseau du système
 

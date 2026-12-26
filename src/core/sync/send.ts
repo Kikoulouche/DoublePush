@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { withCredentials, type Credentials } from '../credentials/server';
 import type { GitAuth } from '../credentials/auth';
 import { DoublePushError, type ErrorCode } from '../errors';
-import { REMOTE, type Identity, type Skipped } from '../git/completeRepo';
+import { REMOTE, type Identities, type Skipped } from '../git/completeRepo';
 import { isOid, ZERO_OID, type RunGit } from '../git/objects';
 import { compare, listServer, overNetwork, type Relation } from '../git/remote';
 import { redactUrls } from '../redact';
@@ -65,7 +65,7 @@ export type SendStep = 'contacting' | 'committing' | 'sending-private' | 'sendin
 export interface SendOptions {
   message: string;
   sides?: readonly Side[];
-  identity?: Identity | undefined;
+  identities?: Identities | undefined;
   signal?: AbortSignal | undefined;
   onStep?: (step: SendStep) => void;
 }
@@ -343,7 +343,7 @@ export async function sendAll(
   servers: Servers,
   options: SendOptions,
 ): Promise<SendResult> {
-  const { message, identity, signal, onStep } = options;
+  const { message, identities, signal, onStep } = options;
   const { record, repo, complete, store } = project;
   if (message.trim() === '') throw new DoublePushError('invalid-input', 'Empty message.');
   const sides = (options.sides ?? ['private', 'public']).filter(
@@ -372,7 +372,12 @@ export async function sendAll(
       else if (!late)
         try {
           const guard = await project.guard(signal);
-          const { status, check } = await recordPublic({ repo, guard, message, identity });
+          const { status, check } = await recordPublic({
+            repo,
+            guard,
+            message,
+            identity: identities?.public,
+          });
           if (status === 'blocked') result.public = { status: 'blocked', findings: check.blocking };
         } catch (error) {
           // The check itself failed: same consequence as a refusal.
@@ -389,7 +394,7 @@ export async function sendAll(
           source: repo,
           exclusions,
           message,
-          identity,
+          identity: identities?.private,
         });
         result.skipped = saved.skipped;
         result.excluded = saved.excluded;

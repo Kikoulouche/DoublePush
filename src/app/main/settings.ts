@@ -1,17 +1,7 @@
 import path from 'node:path';
 import { privateDirectory, readJson, writeJson } from '../../core/storage/files';
-import { settingsSchema, type Settings } from '../shared/contract';
-
-export const DEFAULTS: Settings = {
-  version: 1,
-  language: 'system',
-  theme: 'system',
-  mode: 'simple',
-  textSize: 'normal',
-  identity: null,
-  welcomed: false,
-  groups: {},
-};
+import { settingsSchema, type Settings } from '../shared/schema';
+import { DEFAULTS } from '../shared/settings';
 
 export class SettingsFile {
   private readonly file: string;

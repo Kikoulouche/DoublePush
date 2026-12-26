@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readdir, rm, rmdir } from 'node:fs/promises';
 import path from 'node:path';
 import { DoublePushError } from '../errors';
-import { CompleteRepo, DEFAULT_EXCLUSIONS } from '../git/completeRepo';
+import { CompleteRepo } from '../git/completeRepo';
+import { DEFAULT_EXCLUSIONS } from '../git/defaultExclusions';
 import { PublicRepo } from '../git/publicRepo';
 import { runGit, splitNul } from '../git/run';
 import {
@@ -219,7 +220,9 @@ class Setup {
   ) {
     this.analysis = analysis;
     this.choices = choices;
-    this.context = context;
+    // What the file of the project adds to the list applies from now on.
+    const deny = context.deny.with(analysis.suggested?.forbidden ?? []);
+    this.context = { ...context, deny };
     this.store = store;
     this.root = analysis.root;
     this.git = path.join(analysis.root, '.git');
@@ -261,6 +264,7 @@ class Setup {
       publicRemote: url === undefined ? null : this.remoteName(),
       branch: analysis.branch,
       exclusions: file.exclusions,
+      forbidden: file.forbidden,
       hold: null,
       undo: {
         backup,
@@ -438,6 +442,7 @@ class Setup {
       publicUrl: url !== undefined && isShareableUrl(url) ? url : null,
       branch: analysis.branch,
       exclusions: [...(choices.exclusions ?? DEFAULT_EXCLUSIONS)],
+      forbidden: analysis.suggested?.forbidden ?? [],
     };
     const parsed = projectFileSchema.safeParse(file);
     if (!parsed.success)
@@ -690,7 +695,7 @@ export async function acknowledgeExposure(
     await protect({
       repo: await PublicRepo.open(record.root),
       store,
-      deny: context.deny,
+      deny: context.deny.with(record.forbidden),
       runner: context.runner,
       language: record.language,
       complete: { gitDir: store.completeGitDir, url: record.privateUrl },
@@ -733,7 +738,8 @@ export async function connectPublic(
       allowInsecure: record.allowInsecure,
       language: record.language,
     };
-    const setup = new Setup(analysis, choices, context, store);
+    const deny = context.deny.with(record.forbidden);
+    const setup = new Setup(analysis, choices, { ...context, deny }, store);
     try {
       return await setup.connect(record, options.account ?? null);
     } finally {

@@ -75,7 +75,7 @@ export function AccountField({
   const [connecting, setConnecting] = useState(false);
   if (connecting)
     return (
-      <div className="rounded-[10px] border border-line bg-surface p-5">
+      <div className="rounded-box border border-line bg-surface p-5">
         <AccountForm
           first={first}
           onDone={(account) => {
@@ -220,7 +220,7 @@ export function RepositoryField({
       {suggested !== undefined && (
         <details open={offered.length === 0}>
           <summary className="w-fit font-semibold">{t('add.create')}</summary>
-          <div className="mt-3 space-y-4 rounded-[10px] border border-line bg-surface p-4">
+          <div className="mt-3 space-y-4 rounded-box border border-line bg-surface p-4">
             <Field
               label={t('add.create.name')}
               help={side === 'private' ? t('add.create.private') : undefined}

@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { DoublePushError } from '../errors';
-import { identityOptions, type Identity } from '../git/completeRepo';
+import { identityOptions, type Identities, type Identity } from '../git/completeRepo';
 import {
   changeTree,
   commonAncestor,
@@ -93,7 +93,7 @@ export type ReceiveResult =
 export interface ReceiveOptions {
   /** For the commit that keeps the local work, and the one that joins both. */
   messages: { local: string; merge: string };
-  identity?: Identity | undefined;
+  identities?: Identities | undefined;
   resolutions?: Resolutions;
   signal?: AbortSignal | undefined;
   onStep?: (step: ReceiveStep) => void;
@@ -320,7 +320,8 @@ class Reception {
   async run(servers: Servers): Promise<{ result: ReceiveResult; pending: FileConflict[] }> {
     const { project, options } = this;
     const { repo, complete, record } = project;
-    const { messages, identity, signal, onStep } = options;
+    const { messages, identities, signal, onStep } = options;
+    const identity = identities?.private;
     await resumeReceive(project, options.platform);
     await repo.assertReady();
 
@@ -453,7 +454,7 @@ class Reception {
       tree: decided.tree,
       parents,
       message: options.messages.merge,
-      identity: options.identity,
+      identity: options.identities?.private,
       publicCommit: (await project.repo.head()) ?? undefined,
     });
     return { commit, parents };
@@ -487,7 +488,7 @@ class Reception {
         tree: (await git(['mktree'], { input: '' })).stdout.toString('utf8').trim(),
         parents: [],
         message: 'Nothing in common',
-        identity: this.options.identity,
+        identity: this.options.identities?.public,
       }));
     if (base === tip) return { tree: await treeOf(git, current) };
     return this.decide(await mergeTrees(git, current, tip, base), published, new Set());
@@ -515,7 +516,7 @@ class Reception {
       tree: await changeTree(git, tree, theirs, this.scratch),
       parents: [from, tip],
       message: `Merge remote changes into ${await repo.branch()}`,
-      identity: this.options.identity,
+      identity: this.options.identities?.public,
     });
   }
 
@@ -542,11 +543,14 @@ class Reception {
     if (text !== undefined && file) {
       const after = createHash('sha256').update(text).digest('hex');
       next.undo = { ...record.undo, projectFile: { ...record.undo.projectFile, after } };
+      // Received names are added to those of this machine: a file cannot shorten the list.
+      const forbidden = [...new Set([...record.forbidden, ...file.forbidden])];
       if (
+        forbidden.length > record.forbidden.length ||
         file.name !== record.name ||
         JSON.stringify(file.exclusions) !== JSON.stringify(record.exclusions)
       ) {
-        Object.assign(next, { name: file.name, exclusions: file.exclusions });
+        Object.assign(next, { name: file.name, exclusions: file.exclusions, forbidden });
         this.notices.add('settings-received');
       }
       if (file.publicUrl !== null && record.publicRemote === null)

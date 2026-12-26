@@ -2,6 +2,7 @@ import { DoublePushError } from '../errors';
 import { CompleteRepo } from '../git/completeRepo';
 import { PublicRepo } from '../git/publicRepo';
 import { Allowances } from '../security/allowances';
+import type { DenyList } from '../security/denylist';
 import { PublicGuard } from '../security/guard';
 import { protect } from '../security/protect';
 import { readJson } from '../storage/files';
@@ -18,6 +19,8 @@ export interface Project {
   privateSide: { gitDir: string; url: string };
   /** The hook was missing or had been replaced, and is back. */
   hookRepaired: boolean;
+  /** The forbidden list, with what the user and the project added. */
+  deny: DenyList;
   guard(signal?: AbortSignal): Promise<PublicGuard>;
 }
 
@@ -28,10 +31,11 @@ export async function openProject(id: string, context: SetupContext): Promise<Pr
   if (!record) throw new DoublePushError('invalid-input', 'Unknown project.');
   const repo = await PublicRepo.open(record.root);
   const privateSide = { gitDir: store.completeGitDir, url: record.privateUrl };
+  const deny = context.deny.with(record.forbidden);
   const { hookRepaired } = await protect({
     repo,
     store,
-    deny: context.deny,
+    deny,
     runner: context.runner,
     language: record.language,
     complete: privateSide,
@@ -49,10 +53,11 @@ export async function openProject(id: string, context: SetupContext): Promise<Pr
     complete,
     privateSide,
     hookRepaired,
+    deny,
     guard: async (signal = context.signal) =>
       PublicGuard.create({
         repo,
-        deny: context.deny,
+        deny,
         allowances: await Allowances.load(store.allowances),
         signal,
       }),

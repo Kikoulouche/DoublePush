@@ -1,28 +1,18 @@
 import { useState, type ReactNode } from 'react';
 import { useAction, useApp } from '../context';
-import { Banner, Button, Choice, Choices, FailureBanner, Field } from '../ui';
+import { Banner, Choice, Choices, FailureBanner } from '../ui';
+import { IdentityFields } from './controls';
 
 /** The author of the commits: that of Git, or another one. */
 export function IdentityForm(): ReactNode {
-  const { t, start, settings, save, announce } = useApp();
+  const { t, start, settings, save } = useApp();
   const { gitIdentity } = start;
   const { identity } = settings;
   const [own, setOwn] = useState(identity !== null || gitIdentity === null);
-  const [name, setName] = useState(identity?.name ?? '');
-  const [email, setEmail] = useState(identity?.email ?? '');
-  const { busy, failure, run } = useAction();
+  const { failure, run } = useAction();
 
   return (
-    <form
-      className="space-y-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        run(async () => {
-          await save({ identity: { name: name.trim(), email: email.trim() } });
-          announce(t('common.saved'));
-        });
-      }}
-    >
+    <div className="space-y-4">
       <p className="max-w-[65ch] text-soft">{t('settings.identity.help')}</p>
       {gitIdentity ? (
         <Choices legend={t('settings.identity')} hidden>
@@ -53,41 +43,8 @@ export function IdentityForm(): ReactNode {
           </Banner>
         )
       )}
-      {own && (
-        <>
-          <Field label={t('settings.identity.name')}>
-            {(props) => (
-              <input
-                {...props}
-                required
-                maxLength={200}
-                value={name}
-                onChange={(event) => {
-                  setName(event.target.value);
-                }}
-              />
-            )}
-          </Field>
-          <Field label={t('settings.identity.email')} help={t('settings.identity.email.help')}>
-            {(props) => (
-              <input
-                {...props}
-                type="email"
-                required
-                maxLength={200}
-                value={email}
-                onChange={(event) => {
-                  setEmail(event.target.value);
-                }}
-              />
-            )}
-          </Field>
-          <Button type="submit" busy={busy}>
-            {t('common.save')}
-          </Button>
-        </>
-      )}
+      {own && <IdentityFields value={identity} onSave={(next) => save({ identity: next })} />}
       <FailureBanner failure={failure} />
-    </form>
+    </div>
   );
 }

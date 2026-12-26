@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { call } from '../api';
-import { useAction, useApp, useLoad, type Tab } from '../context';
+import { useAction, useApp, useLoad, useShortcut, type Tab } from '../context';
 import { Banner, Branch, Button, FailureBanner, Loading, PageTitle, Tabs } from '../ui';
 import { ChangesTab } from './changes';
 import { HistoryTab } from './history';
@@ -20,10 +20,35 @@ export function ProjectPage({
   tab: Tab;
   recovered: boolean;
 }): ReactNode {
-  const { t, go } = useApp();
+  const { t, go, settings } = useApp();
   const { data, failure, loading, reload, replace } = useLoad(() => call('project.open', { id }));
   const [tab, setTab] = useState<Tab>(first);
   const folder = useAction();
+
+  const open = (what: 'folder' | 'editor' | 'terminal'): void => {
+    folder.run(async () => {
+      if (what === 'folder') await call('project.folder', { id });
+      else await call('project.tool', { id, kind: what });
+    });
+  };
+  useShortcut('refresh', reload);
+  useShortcut('folder', () => {
+    open('folder');
+  });
+  useShortcut(
+    'editor',
+    () => {
+      open('editor');
+    },
+    settings.editor !== null,
+  );
+  useShortcut(
+    'terminal',
+    () => {
+      open('terminal');
+    },
+    settings.terminal !== null,
+  );
 
   // Files change in other programs.
   useEffect(() => {
@@ -64,15 +89,29 @@ export function ProjectPage({
               <div className="ml-auto flex flex-wrap gap-3">
                 <Button
                   icon="folder"
+                  shortcut="folder"
                   onClick={() => {
-                    folder.run(async () => {
-                      await call('project.folder', { id });
-                    });
+                    open('folder');
                   }}
                 >
                   {t('project.folder')}
                 </Button>
-                <Button icon="refresh" busy={loading} onClick={reload}>
+                {(['editor', 'terminal'] as const).map(
+                  (tool) =>
+                    settings[tool] !== null && (
+                      <Button
+                        key={tool}
+                        icon="external"
+                        shortcut={tool}
+                        onClick={() => {
+                          open(tool);
+                        }}
+                      >
+                        {t(`tools.open.${tool}`)}
+                      </Button>
+                    ),
+                )}
+                <Button icon="refresh" shortcut="refresh" busy={loading} onClick={reload}>
                   {t('common.refresh')}
                 </Button>
               </div>

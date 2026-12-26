@@ -1,7 +1,13 @@
 import { createContext, use, useCallback, useEffect, useRef, useState } from 'react';
 import type { TextKey, PluralKey, Values, Language } from '../../i18n';
-import type { Failure, Settings, StartInfo } from '../shared/contract';
+import type { Failure, StartInfo } from '../shared/contract';
+import type { Settings, SettingsChange, ThemeFile } from '../shared/schema';
+import type { SectionName } from '../shared/settings';
+import type { ShortcutAction } from '../shared/shortcuts';
 import { failureOf } from './api';
+
+/** The categories of the settings page. */
+export type PageSection = SectionName | 'accounts' | 'profile';
 
 export type Tab = 'changes' | 'private' | 'history' | 'settings';
 
@@ -19,7 +25,7 @@ export type Route =
     }
   | { page: 'connect'; id: string; name: string }
   | { page: 'journal' }
-  | { page: 'settings' };
+  | { page: 'settings'; section?: PageSection };
 
 export type Translate = (key: TextKey | PluralKey, values?: Values) => string;
 
@@ -30,7 +36,13 @@ export interface AppContext {
   advanced: boolean;
   t: Translate;
   go: (route: Route) => void;
-  save: (change: Partial<Omit<Settings, 'version'>>) => Promise<void>;
+  save: (change: SettingsChange) => Promise<void>;
+  /** After a method that changed the settings by itself. */
+  adopt: (settings: Settings) => void;
+  /** Shows a theme that is not saved. null: back to the one of the settings. */
+  tryTheme: (theme: ThemeFile | null) => void;
+  /** What each shortcut does on the page that is open. */
+  bindings: Map<ShortcutAction, () => void>;
   /** Shown for a while, and read by screen readers. */
   announce: (text: string) => void;
 }
@@ -41,6 +53,25 @@ export function useApp(): AppContext {
   const context = use(Context);
   if (!context) throw new Error('Outside of the application.');
   return context;
+}
+
+/** Gives a shortcut something to do while this part of the page is there. */
+export function useShortcut(action: ShortcutAction, run: () => void, active = true): void {
+  const { bindings } = useApp();
+  const latest = useRef(run);
+  useEffect(() => {
+    latest.current = run;
+  });
+  useEffect(() => {
+    if (!active) return undefined;
+    const binding = (): void => {
+      latest.current();
+    };
+    bindings.set(action, binding);
+    return () => {
+      if (bindings.get(action) === binding) bindings.delete(action);
+    };
+  }, [bindings, action, active]);
 }
 
 export interface Action {

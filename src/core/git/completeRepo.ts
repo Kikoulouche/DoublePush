@@ -15,30 +15,6 @@ export const REMOTE = 'private';
 /** Where DoublePush prepares files, inside of the project. Never saved. */
 const OWN_FOLDER = '/.doublepush/';
 
-export const DEFAULT_EXCLUSIONS: readonly string[] = [
-  'node_modules/',
-  '.venv/',
-  'venv/',
-  '__pycache__/',
-  '.pytest_cache/',
-  '.ruff_cache/',
-  'dist/',
-  'build/',
-  'out/',
-  'target/',
-  'bin/Debug/',
-  'bin/Release/',
-  'obj/',
-  '.next/',
-  '.vite/',
-  '.expo/',
-  '.gradle/',
-  'Thumbs.db',
-  'desktop.ini',
-  '.DS_Store',
-  '.directory',
-];
-
 export interface Skipped {
   path: string;
   /**
@@ -64,6 +40,12 @@ export interface StageResult {
 export interface Identity {
   name: string;
   email: string;
+}
+
+/** The author of the commits of each side. A missing one: what Git is configured with. */
+export interface Identities {
+  private?: Identity | undefined;
+  public?: Identity | undefined;
 }
 
 /** Settings that must be the same on both sides, or files would look modified in only one. */

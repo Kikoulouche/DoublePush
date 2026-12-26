@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import type { AccountView } from '../../shared/contract';
+import type { ThemeFile } from '../../shared/schema';
 import { Logo } from '../app';
 import { call } from '../api';
 import { useAction, useApp, useLoad, type Route } from '../context';
@@ -11,11 +12,11 @@ import { IdentityForm } from './identity';
 const STEPS = ['appearance', 'git', 'private', 'public', 'end'] as const;
 
 export function Welcome({
-  theme,
+  mode,
   onCheckGit,
   onEnd,
 }: {
-  theme: 'petrole' | 'brume' | 'contraste';
+  mode: ThemeFile['mode'];
   onCheckGit: () => Promise<void>;
   onEnd: (route: Route) => void;
 }): ReactNode {
@@ -40,7 +41,7 @@ export function Welcome({
   return (
     <main className="relative h-screen overflow-y-auto">
       <div className="mx-auto max-w-2xl space-y-7 px-8 py-10">
-        <Logo theme={theme} className="h-9" />
+        <Logo mode={mode} className="h-9" />
         {at === 0 && (
           <div className="space-y-2">
             <h2 className="text-[1.2rem]">{t('welcome.title')}</h2>

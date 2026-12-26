@@ -8,7 +8,7 @@ export interface Program {
   args: readonly string[];
 }
 
-const isUsable = (file: string): Promise<boolean> =>
+export const isUsable = (file: string): Promise<boolean> =>
   access(file, constants.X_OK).then(
     () => true,
     () => false,

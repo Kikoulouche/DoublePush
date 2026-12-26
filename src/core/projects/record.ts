@@ -38,6 +38,8 @@ export const projectRecordSchema = z.strictObject({
   publicRemote: z.string().nullable(),
   branch: branchSchema,
   exclusions: z.array(z.string()),
+  /** Names this project adds to the forbidden list. */
+  forbidden: z.array(z.string()).default([]),
   /** Set while the online history holds secrets the user has not dealt with. */
   hold: z.enum(['history-exposed']).nullable(),
   undo: undoSchema,

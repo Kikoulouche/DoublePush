@@ -13,7 +13,7 @@ import { projectRecordSchema, type ProjectRecord } from './record';
 export async function updateProject(
   dataDirectory: string,
   id: string,
-  change: Partial<Pick<ProjectRecord, 'name' | 'exclusions' | 'language'>>,
+  change: Partial<Pick<ProjectRecord, 'name' | 'exclusions' | 'forbidden' | 'language'>>,
 ): Promise<ProjectRecord> {
   const store = projectStore(dataDirectory, id);
   return withLock(store.lock, async () => {
@@ -31,9 +31,13 @@ export async function updateProject(
       publicUrl: url !== undefined && isShareableUrl(url) ? url : null,
       branch: next.branch,
       exclusions: next.exclusions,
+      forbidden: next.forbidden,
     });
     if (!parsed.success)
-      throw new DoublePushError('invalid-input', 'Invalid name, branch or exclusions.');
+      throw new DoublePushError(
+        'invalid-input',
+        'Invalid name, branch, exclusions or forbidden names.',
+      );
 
     const text = JSON.stringify(parsed.data, null, 2) + '\n';
     const after = createHash('sha256').update(text).digest('hex');

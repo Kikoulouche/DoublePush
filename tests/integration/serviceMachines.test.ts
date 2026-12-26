@@ -108,6 +108,13 @@ describe('two computers, through the interface', () => {
     expect(
       await first.call('project.conflictKey', { id, conflict: env, key: 'API_SECRET' }),
     ).toEqual({ mine: 'value-here', theirs: 'value-there' });
+    // Locked in the settings: neither the page nor anything else can ask for the values.
+    await first.call('app.settings', { valuesLocked: true });
+    const secret = { id, conflict: env, key: 'API_SECRET' };
+    expect((await first.fails('project.conflictKey', secret)).code).toBe('values-locked');
+    expect((await first.fails('project.conflictTexts', { id, conflict: env })).code).toBe(
+      'values-locked',
+    );
     expect(await first.call('project.conflictTexts', { id, conflict: code })).toEqual({
       mine: 'mine\n',
       theirs: 'theirs\n',

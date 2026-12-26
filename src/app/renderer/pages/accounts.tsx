@@ -2,9 +2,9 @@ import { useState, type ReactNode } from 'react';
 import type { AccountView } from '../../shared/contract';
 import { call } from '../api';
 import { useAction, useApp, type Action } from '../context';
-import { Banner, Button, Choice, Choices, FailureBanner, Field, Icon, Section } from '../ui';
-import { Dialog } from '../ui';
+import { Banner, Button, Choice, Choices, Dialog, FailureBanner, Field, Icon } from '../ui';
 import { isInsecure } from '../ui/format';
+import { IdentityFields } from './controls';
 
 type Kind = AccountView['kind'];
 
@@ -200,7 +200,7 @@ export function AccountsSection({
   const { t } = useApp();
   const [adding, setAdding] = useState(false);
   return (
-    <Section title={t('accounts.title')}>
+    <>
       <FailureBanner failure={loading} />
       {accounts.length === 0 && !adding && <p className="text-soft">{t('accounts.empty')}</p>}
       <ul className="space-y-3">
@@ -209,7 +209,7 @@ export function AccountsSection({
         ))}
       </ul>
       {adding ? (
-        <div className="rounded-[10px] border border-line bg-surface p-5">
+        <div className="rounded-box border border-line bg-surface p-5">
           <AccountForm
             onDone={() => {
               setAdding(false);
@@ -230,7 +230,7 @@ export function AccountsSection({
           {t('accounts.add')}
         </Button>
       )}
-    </Section>
+    </>
   );
 }
 
@@ -242,8 +242,8 @@ function AccountRow({
   onChange: () => void;
 }): ReactNode {
   const { t, announce } = useApp();
-  const { id, kind, url, login, hasToken, projects } = account;
-  const [open, setOpen] = useState<'renew' | 'remove'>();
+  const { id, kind, url, login, hasToken, projects, identity } = account;
+  const [open, setOpen] = useState<'renew' | 'remove' | 'identity'>();
   const [token, setToken] = useState('');
   const testing = useAction();
   const changing = useAction();
@@ -255,13 +255,16 @@ function AccountRow({
     );
   };
   return (
-    <li className="space-y-3 rounded-[10px] border border-line bg-surface p-4">
+    <li className="space-y-3 rounded-box border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <div className="min-w-0">
           <p className="font-semibold">{login}</p>
           <p className="break-all text-soft">
             {t(`accounts.kind.${kind}`)}, {url}
           </p>
+          {identity && (
+            <p className="break-words text-soft">{t('accounts.identity.shown', identity)}</p>
+          )}
           {!hasToken && (
             <p className="flex items-center gap-2 text-danger">
               <Icon name="key" />
@@ -291,6 +294,14 @@ function AccountRow({
             {t('accounts.renew')}
           </Button>
           <Button
+            aria-expanded={open === 'identity'}
+            onClick={() => {
+              setOpen(open === 'identity' ? undefined : 'identity');
+            }}
+          >
+            {t('accounts.identity.change')}
+          </Button>
+          <Button
             look="danger"
             onClick={() => {
               setOpen('remove');
@@ -301,6 +312,21 @@ function AccountRow({
         </div>
       </div>
       <FailureBanner failure={testing.failure} />
+      {open === 'identity' && (
+        <div className="space-y-4 border-t border-line pt-4">
+          <h3>{t('accounts.identity')}</h3>
+          <IdentityFields
+            value={identity}
+            required={false}
+            help={t('accounts.identity.help')}
+            onSave={async (next) => {
+              await call('accounts.identity', { id, identity: next });
+              setOpen(undefined);
+              onChange();
+            }}
+          />
+        </div>
+      )}
       {open === 'renew' && (
         <form
           className="space-y-4 border-t border-line pt-4"

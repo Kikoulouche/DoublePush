@@ -77,6 +77,7 @@ it('leads a new user from the first start to the first send, in French', async (
   await test.restart();
   await test.page.getByRole('button', { name: 'Ouvrir my shop' }).waitFor();
   await test.page.getByRole('button', { name: 'Paramètres' }).click();
+  await test.page.getByRole('tab', { name: 'Comptes' }).click();
   await test.page.getByText('Jeton à saisir à nouveau').first().waitFor();
 });
 

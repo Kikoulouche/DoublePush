@@ -11,37 +11,32 @@ import { INSTALLER_IDS, type Installer } from '../../core/projects/dependencies'
 import type { Trap } from '../../core/projects/portability';
 import type { Conflict, ReceiveNotice, ReceiveStep, SideNews } from '../../core/sync/receive';
 import type { PreviewFile, SendStep, SideStatus } from '../../core/sync/send';
+import type { Explanation } from '../../core/projects/explain';
+import type { Backup } from '../../core/storage/backups';
+import {
+  automationSchema,
+  changeSchema,
+  customThemeSchema,
+  exclusionsSchema,
+  forbiddenSchema,
+  identitySchema,
+  line,
+  overridesSchema,
+  type Automation,
+  type Identity,
+  type Settings,
+  type ThemeFile,
+} from './schema';
+import { SECTION_NAMES, type SectionName } from './settings';
 
 /** Everything the interface may ask of the main process. Nothing else crosses the border. */
 
-const line = (maximum: number): z.ZodString =>
-  z
-    .string()
-    .max(maximum)
-    .regex(/^\P{Cc}*$/u);
 const id = z.uuid();
+const toolKind = z.enum(['editor', 'terminal']);
 const byId = z.strictObject({ id });
 const nothing = z.undefined();
 
-export const identitySchema = z.strictObject({
-  name: line(200).regex(/^[^<>]*[^<>\s][^<>]*$/),
-  email: line(200).regex(/^[^<>\s]+$/),
-});
-
-export const settingsSchema = z.strictObject({
-  version: z.literal(1),
-  language: z.enum(['system', 'fr', 'en']),
-  theme: z.enum(['system', 'petrole', 'brume', 'contraste']),
-  mode: z.enum(['simple', 'advanced']),
-  textSize: z.enum(['normal', 'large', 'larger']),
-  /** Name and e-mail of the commits. null: what Git is configured with. */
-  identity: identitySchema.nullable(),
-  /** The first-run assistant went to its end. */
-  welcomed: z.boolean(),
-  /** The group each project is shown in. */
-  groups: z.record(z.string(), line(60)),
-});
-export type Settings = z.infer<typeof settingsSchema>;
+export type { Settings };
 
 const publicChoice = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('none') }),
@@ -63,7 +58,7 @@ const setupChoices = z.strictObject({
   allowInsecure: z.boolean(),
   confirmDiverged: z.boolean(),
   gitignore: z.string().max(100_000).nullable(),
-  exclusions: z.array(line(300).min(1)).max(500),
+  exclusions: exclusionsSchema,
 });
 export type Choices = z.infer<typeof setupChoices>;
 
@@ -82,7 +77,42 @@ const conflict = z.strictObject({ id, conflict: fingerprint });
 
 export const inputs = {
   'app.start': nothing,
-  'app.settings': settingsSchema.omit({ version: true }).partial(),
+  'app.settings': changeSchema,
+  /** Exclusions of new projects, and names no project may publish. */
+  'app.files': z.strictObject({
+    exclusions: exclusionsSchema,
+    forbidden: forbiddenSchema,
+    /** Makes the same changes to the exclusions of the projects that are already there. */
+    everywhere: z.boolean(),
+  }),
+  'app.reset': z.strictObject({ section: z.enum(SECTION_NAMES) }),
+  /** Editors and terminals found on this computer. */
+  'app.tools': nothing,
+  /** custom: opens the file selector of the system. The page never names a program itself. */
+  'app.tool': z.strictObject({
+    kind: toolKind,
+    choice: z.discriminatedUnion('to', [
+      z.strictObject({ to: z.enum(['none', 'custom']) }),
+      z.strictObject({ to: z.literal('known'), id: line(40) }),
+    ]),
+  }),
+  'app.projectsFolder': z.strictObject({ action: z.enum(['choose', 'forget']) }),
+  'app.notify': nothing,
+
+  'theme.import': nothing,
+  'theme.export': customThemeSchema.omit({ id: true }),
+  'profile.export': nothing,
+  /** Reads a file, and tells what it would change. */
+  'profile.choose': nothing,
+  'profile.apply': nothing,
+
+  'backups.list': nothing,
+  'backups.remove': z.strictObject({ id, name: line(100) }),
+  'backups.open': nothing,
+
+  /** Opens every project, which puts back any protection that is gone. */
+  'security.check': nothing,
+  'security.accepted': nothing,
   'app.link': z.discriminatedUnion('to', [
     z.strictObject({ to: z.enum(['git', 'github-token']) }),
     z.strictObject({ to: z.literal('forgejo-token'), url: line(500) }),
@@ -99,6 +129,8 @@ export const inputs = {
   'accounts.renew': z.strictObject({ id, token }),
   'accounts.test': byId,
   'accounts.remove': byId,
+  /** Name and e-mail of the commits sent with this account. */
+  'accounts.identity': z.strictObject({ id, identity: identitySchema.nullable() }),
   'accounts.repositories': byId,
   'accounts.createRepository': z.strictObject({ id, name: line(100), private: z.boolean() }),
   'accounts.chooseAuthority': nothing,
@@ -134,7 +166,12 @@ export const inputs = {
   /** Asks the servers whether they are ahead. */
   'project.check': byId,
   'project.open': byId,
-  'project.send': z.strictObject({ id, message: z.string().max(20_000) }),
+  'project.send': z.strictObject({
+    id,
+    message: z.string().max(20_000),
+    /** Absent: what the settings say. */
+    sides: z.enum(['both', 'private', 'public']).optional(),
+  }),
   'project.retry': byId,
   /** Joins what the other machines sent. Conflicts are decided by calling it again. */
   'project.receive': z.strictObject({ id, decisions: z.record(fingerprint, decision) }),
@@ -159,8 +196,15 @@ export const inputs = {
     id,
     name: line(100),
     group: line(60),
-    exclusions: z.array(line(300).min(1)).max(500),
+    exclusions: exclusionsSchema,
+    forbidden: forbiddenSchema,
   }),
+  /** Replaces what the project decides for itself. What is absent follows the application. */
+  'project.choices': z.strictObject({ id, choices: overridesSchema }),
+  'project.automation': z.strictObject({ id, automation: automationSchema }),
+  /** Where a file would go, and why. */
+  'project.explain': z.strictObject({ id, path: line(1000) }),
+  'project.tool': z.strictObject({ id, kind: toolKind }),
   'project.keysChanged': byId,
   'project.analyze': byId,
   'project.connect': z.strictObject({
@@ -207,6 +251,7 @@ export interface AccountView {
   allowInsecure: boolean;
   /** false: it must be entered again. */
   hasToken: boolean;
+  identity: Identity | null;
   /** Names of the projects that use it. */
   projects: string[];
 }
@@ -289,6 +334,9 @@ export interface ProjectDetails extends ProjectSummary {
   privateUrl: string;
   publicUrl: string | null;
   exclusions: string[];
+  /** Names this project adds to the forbidden list. */
+  forbidden: string[];
+  automation: Automation;
   /** .git can become again what it was before the project was added. */
   replacedGit: boolean;
   /** What must be dealt with before the public side opens. */
@@ -342,6 +390,28 @@ export interface SendOutcome {
   skipped: Skipped[];
   excluded: string[];
   commands: string[];
+  /** A command of the user that failed around the send. */
+  commandFailure: { when: 'before' | 'after'; failure: Failure } | null;
+}
+
+export interface ToolsView {
+  editor: { id: string; name: string }[];
+  terminal: { id: string; name: string }[];
+}
+
+export interface ProtectionView {
+  id: string;
+  name: string;
+  /** repaired: something had removed a protection, and it is back. */
+  state: 'intact' | 'repaired' | 'unavailable';
+  failure: Failure | null;
+}
+
+export interface AcceptedView {
+  project: { id: string; name: string };
+  fingerprint: string;
+  rule: string;
+  at: string;
 }
 
 export interface JournalEntry {
@@ -362,6 +432,8 @@ export interface JournalEntry {
     | 'add-account'
     | 'renew-account'
     | 'remove-account'
+    | 'files-update'
+    | 'remove-backup'
     | 'create-repository';
   project: string | null;
   /** waiting: conflicts must be decided. */
@@ -376,11 +448,29 @@ export interface Outputs {
   'app.start': StartInfo;
   'app.settings': Settings;
   'app.link': null;
+  'app.files': Settings;
+  'app.reset': Settings;
+  'app.tools': ToolsView;
+  'app.tool': Settings;
+  'app.projectsFolder': Settings;
+  /** false: this system does not show any. */
+  'app.notify': boolean;
+  'theme.import': ThemeFile | null;
+  'theme.export': boolean;
+  'profile.export': boolean;
+  'profile.choose': { sections: SectionName[] } | null;
+  'profile.apply': Settings;
+  'backups.list': Backup[];
+  'backups.remove': Backup[];
+  'backups.open': null;
+  'security.check': ProtectionView[];
+  'security.accepted': AcceptedView[];
   'accounts.list': AccountView[];
   'accounts.add': { account: AccountView; missing: string[] };
   'accounts.renew': { missing: string[] };
   'accounts.test': { login: string; missing: string[] };
   'accounts.remove': null;
+  'accounts.identity': null;
   'accounts.repositories': RepositoryView[];
   'accounts.createRepository': RepositoryView;
   'accounts.chooseAuthority': string | null;
@@ -414,6 +504,10 @@ export interface Outputs {
   'project.privateFiles': PrivateFile[];
   'project.history': HistoryEntry[];
   'project.update': ProjectDetails;
+  'project.choices': Settings;
+  'project.automation': ProjectDetails;
+  'project.explain': Explanation;
+  'project.tool': null;
   'project.keysChanged': ProjectDetails;
   'project.analyze': AnalysisView;
   'project.connect': ProjectDetails;
@@ -426,10 +520,12 @@ export interface Outputs {
 
 export type Answer<M extends Method> = { ok: Outputs[M] } | { failure: Failure };
 
+export type CommandStep = 'running-before' | 'running-after';
+
 /** Progress of a send, or of a reception. */
 export interface StepEvent {
   id: string;
-  step: SendStep | ReceiveStep;
+  step: SendStep | ReceiveStep | CommandStep;
 }
 
 /** What the preload script gives to the page. */

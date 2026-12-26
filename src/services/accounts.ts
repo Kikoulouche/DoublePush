@@ -26,6 +26,8 @@ const accountSchema = z.strictObject({
   allowInsecure: z.boolean(),
   /** Certificate of an internal authority (PEM). */
   authority: z.string().nullable(),
+  /** Name and e-mail of the commits sent with it. null: those of the whole application. */
+  identity: z.strictObject({ name: z.string(), email: z.string() }).nullable().default(null),
 });
 
 export type Account = z.infer<typeof accountSchema>;
@@ -42,7 +44,10 @@ export interface NewAccount {
 
 export const GITHUB_URL = 'https://github.com';
 
-type ProviderFactory = (account: Omit<Account, 'id' | 'login'>, token: string) => Provider;
+type ProviderFactory = (
+  account: Omit<Account, 'id' | 'login' | 'identity'>,
+  token: string,
+) => Provider;
 
 const createProvider: ProviderFactory = (account, token) =>
   account.kind === 'github'
@@ -84,7 +89,7 @@ export class Accounts {
     };
     const token = options.token.trim();
     const test = await this.factory(base, token).test();
-    const account: Account = { ...base, id: randomUUID(), login: test.login };
+    const account: Account = { ...base, id: randomUUID(), login: test.login, identity: null };
     await this.secrets.set(account.id, token);
     await this.save([...(await this.list()), account]);
     return { account, test };
@@ -100,6 +105,13 @@ export class Accounts {
       throw new DoublePushError('wrong-destination', 'This token belongs to another user.');
     await this.secrets.set(id, token);
     return test;
+  }
+
+  async setIdentity(id: string, identity: Account['identity']): Promise<void> {
+    const accounts = await this.list();
+    if (!accounts.some((account) => account.id === id))
+      throw new DoublePushError('invalid-input', 'Unknown account.');
+    await this.save(accounts.map((item) => (item.id === id ? { ...item, identity } : item)));
   }
 
   /** The account made for the server of an address, if there is one. */

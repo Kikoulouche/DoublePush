@@ -40,8 +40,9 @@ it.each([
   await page.getByText('Project added').waitFor();
   await check(page, 'journal');
   await button('Settings').click();
+  await page.getByRole('tab', { name: 'Accounts' }).click();
   await button('Connect an account').click();
-  await check(page, 'settings');
+  await check(page, 'accounts');
 });
 
 it('works with the keyboard alone', async () => {

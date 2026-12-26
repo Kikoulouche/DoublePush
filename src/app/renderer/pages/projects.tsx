@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ProjectSummary, SideState, SideView } from '../../shared/contract';
+import { conventional, fillTemplate, isConventional } from '../../shared/message';
+import { settingsFor, type Column } from '../../shared/settings';
 import { call } from '../api';
-import { useApp, useLoad } from '../context';
+import { useApp, useLoad, useShortcut } from '../context';
 import {
   Banner,
   Branch,
@@ -59,7 +61,8 @@ const ORDERS: Record<Sort, (a: ProjectSummary, b: ProjectSummary) => number> = {
 };
 
 export function ProjectsPage(): ReactNode {
-  const { t, go, start } = useApp();
+  const { t, go, start, settings, announce } = useApp();
+  const field = useRef<HTMLInputElement>(null);
   const { data, failure, loading, reload, replace } = useLoad(() => call('projects.list'));
   const [text, setText] = useState('');
   const [sort, setSort] = useState<Sort>('name');
@@ -123,12 +126,48 @@ export function ProjectsPage(): ReactNode {
     }));
   }, [data, text, sort]);
 
+  useShortcut('refresh', reload);
+  useShortcut('search', () => field.current?.focus());
+
+  /** Without opening the project: only where the user no longer asks for the preview. */
+  const send = async (project: ProjectSummary): Promise<void> => {
+    const { id, name, branch, changes } = project;
+    const own = settingsFor(settings, id);
+    const template = own.templates[0] ?? t('sending.quick.message');
+    const text = fillTemplate(template, { project: name, branch, files: changes });
+    const message =
+      own.conventional && !isConventional(text)
+        ? conventional({ type: 'chore', scope: '', breaking: false, text })
+        : text;
+    replace((data ?? []).map((item) => (item.id === id ? { ...item, busy: true } : item)));
+    let isGood = false;
+    try {
+      const result = await call('project.send', { id, message });
+      const states = [result.private.status, result.public.status];
+      isGood =
+        result.commandFailure === null &&
+        !states.some((status) => ['failed', 'blocked', 'behind'].includes(status));
+    } catch {
+      // Told below, and kept in the journal.
+    }
+    announce(t(isGood ? 'sending.quick.done' : 'sending.quick.problem', { name }));
+    reload();
+  };
+  const isQuick = (project: ProjectSummary): boolean => !settingsFor(settings, project.id).preview;
+  const { columns, projectsLayout } = settings;
+  const cards = projectsLayout === 'cards';
+  // Every row shares these columns, so that they line up.
+  const extra = (data ?? []).some(isQuick) ? 1 : 0;
+  const widths = columns.map((column) => (column === 'folder' ? 'minmax(8rem, auto)' : 'auto'));
+  const template = ['minmax(8rem, 1fr)', ...widths, ...(extra ? ['auto'] : [])].join(' ');
+
   const titled = groups.some(({ name }) => name !== '');
   const add = (
     <div className="flex flex-wrap gap-3">
       <Button
         look="main"
         icon="plus"
+        shortcut="add"
         onClick={() => {
           go({ page: 'add' });
         }}
@@ -160,7 +199,7 @@ export function ProjectsPage(): ReactNode {
       <FailureBanner failure={failure} />
       {!data && loading && <Loading />}
       {data?.length === 0 && (
-        <div className="space-y-4 rounded-[12px] border border-line bg-surface px-8 py-10">
+        <div className="space-y-4 rounded-card border border-line bg-surface px-8 py-10">
           <h2 className="text-[1.2rem]">{t('projects.empty.title')}</h2>
           <p className="max-w-[60ch] text-soft">{t('projects.empty.text')}</p>
           {add}
@@ -170,6 +209,7 @@ export function ProjectsPage(): ReactNode {
         <>
           <div className="flex flex-wrap items-center gap-3">
             <input
+              ref={field}
               type="search"
               value={text}
               onChange={(event) => {
@@ -193,17 +233,36 @@ export function ProjectsPage(): ReactNode {
                 <option value="changes">{t('projects.sort.changes')}</option>
               </select>
             </label>
-            <Button icon="refresh" busy={loading} onClick={reload}>
+            <Button icon="refresh" shortcut="refresh" busy={loading} onClick={reload}>
               {t('common.refresh')}
             </Button>
           </div>
           {groups.length === 0 && <p>{t('projects.noMatch', { text })}</p>}
           {groups.map((group) => (
-            <section key={group.name} className="space-y-3">
+            <section
+              key={group.name}
+              data-columns={columns.length + extra}
+              className="@container space-y-3"
+            >
               {titled && <h2 className="text-soft">{group.name || t('projects.ungrouped')}</h2>}
-              <ul className="space-y-3">
+              <ul
+                style={{ ['--row' as string]: template }}
+                className={`grid gap-x-6 gap-y-3 ${cards ? '@min-[38rem]:grid-cols-2 @min-[60rem]:grid-cols-3' : 'grid-cols-[minmax(0,1fr)] lined:grid-cols-(--row)'}`}
+              >
                 {group.projects.map((project) => (
-                  <ProjectRow key={project.id} project={project} title={titled ? 'h3' : 'h2'} />
+                  <ProjectRow
+                    key={project.id}
+                    project={project}
+                    title={titled ? 'h3' : 'h2'}
+                    cards={cards}
+                    onSend={
+                      isQuick(project)
+                        ? () => {
+                            void send(project);
+                          }
+                        : undefined
+                    }
+                  />
                 ))}
               </ul>
             </section>
@@ -225,61 +284,114 @@ export function ProjectsPage(): ReactNode {
 function ProjectRow({
   project,
   title: Title,
+  cards,
+  onSend,
 }: {
   project: ProjectSummary;
   title: 'h2' | 'h3';
+  cards: boolean;
+  /** Sends it from here. undefined: the preview comes first. */
+  onSend: (() => void) | undefined;
 }): ReactNode {
-  const { t, go, language } = useApp();
-  const { name, branch, failure, changes, lastSend, busy, exposed } = project;
+  const { t, go, settings } = useApp();
+  const { name, failure, busy, exposed } = project;
+  const waiting =
+    project.changes > 0 ||
+    [project.private, project.public].some((side) => side?.state === 'to-send');
+  // In cards, one line for each. In a list, one column for each when there is room.
+  const place = cards
+    ? 'flex flex-col items-start gap-2'
+    : 'flex flex-wrap items-center gap-x-6 gap-y-1.5 lined:col-span-full lined:grid lined:grid-cols-subgrid';
+  const wide = cards ? '' : 'w-full lined:col-span-full';
   return (
-    <li className="relative rounded-[12px] border border-line bg-surface px-5 py-4 hover:border-edge">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Title className="min-w-0 text-[1.07rem]">
-          <button
-            type="button"
-            aria-label={t('projects.open', { name })}
-            onClick={() => {
-              go({ page: 'project', id: project.id, name, tab: 'changes' });
-            }}
-            // The whole row opens the project.
-            className="text-left font-semibold break-words after:absolute after:inset-0 after:rounded-[12px]"
-          >
-            {name}
-          </button>
-        </Title>
-        <Branch name={branch} />
-        <span className="ml-auto text-soft">
-          {busy
-            ? t('projects.sending')
-            : t(changes === 0 ? 'projects.changes.zero' : 'projects.changes', { count: changes })}
-        </span>
-      </div>
+    <li
+      className={`relative rounded-card border border-line bg-surface px-5 py-4 hover:border-edge ${place}`}
+    >
+      <Title className={`min-w-0 text-[1.07rem] ${cards ? '' : 'w-full lined:w-auto'}`}>
+        <button
+          type="button"
+          aria-label={t('projects.open', { name })}
+          onClick={() => {
+            go({ page: 'project', id: project.id, name, tab: 'changes' });
+          }}
+          // The whole row opens the project.
+          className="text-left font-semibold break-words after:absolute after:inset-0 after:rounded-card"
+        >
+          {name}
+        </button>
+      </Title>
       {failure ? (
-        <p className="mt-2 flex items-center gap-2 text-danger">
+        <p className={`flex items-center gap-2 text-danger ${cards ? '' : 'lined:col-[2/-1]'}`}>
           <Icon name="alert" />
           {t(`error.${failure.code}.what`)}
         </p>
       ) : (
-        <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-1">
-          <SideStatus side="private" view={project.private} />
-          <SideStatus side="public" view={project.public} />
-          <span className="ml-auto text-[0.93rem] text-soft">
-            {lastSend === null ? (
-              t('projects.neverSent')
-            ) : (
-              <time dateTime={lastSend} title={exactly(lastSend, language)}>
-                {t('projects.lastSend', { when: when(lastSend, language) })}
-              </time>
-            )}
-          </span>
-        </div>
+        <>
+          {settings.columns.map((column) => (
+            <div
+              key={column}
+              className={`max-w-full ${column === 'folder' ? 'min-w-0' : 'whitespace-nowrap'}`}
+            >
+              <Detail column={column} project={project} />
+            </div>
+          ))}
+          {onSend && (
+            // Above the button that covers the row.
+            <div className="relative z-10">
+              {(waiting || busy) && (
+                <Button
+                  icon="up"
+                  busy={busy}
+                  aria-label={t('sending.quick', { name })}
+                  onClick={onSend}
+                >
+                  {t('sending.quick.short')}
+                </Button>
+              )}
+            </div>
+          )}
+        </>
       )}
       {exposed && (
-        <p className="mt-2 flex items-center gap-2 text-danger">
+        <p className={`flex items-center gap-2 text-danger ${wide}`}>
           <Icon name="alert" />
           {t('exposed.title')}
         </p>
       )}
     </li>
   );
+}
+
+function Detail({ column, project }: { column: Column; project: ProjectSummary }): ReactNode {
+  const { t, language } = useApp();
+  const { lastSend, changes, busy } = project;
+  switch (column) {
+    case 'private':
+    case 'public':
+      return <SideStatus side={column} view={project[column]} />;
+    case 'branch':
+      return <Branch name={project.branch} />;
+    case 'changes':
+      return (
+        <span className="text-soft">
+          {busy
+            ? t('projects.sending')
+            : t(changes === 0 ? 'projects.changes.zero' : 'projects.changes', { count: changes })}
+        </span>
+      );
+    case 'folder':
+      return <span className="font-mono text-[0.87rem] break-all text-soft">{project.root}</span>;
+    case 'lastSend':
+      return (
+        <span className="text-[0.93rem] text-soft">
+          {lastSend === null ? (
+            t('projects.neverSent')
+          ) : (
+            <time dateTime={lastSend} title={exactly(lastSend, language)}>
+              {t('projects.lastSend', { when: when(lastSend, language) })}
+            </time>
+          )}
+        </span>
+      );
+  }
 }

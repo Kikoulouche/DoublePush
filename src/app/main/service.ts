@@ -3,7 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import type { SecretStore } from '../../core/credentials/secretStore';
 import { DoublePushError } from '../../core/errors';
-import { DEFAULT_EXCLUSIONS, REMOTE, type Identity } from '../../core/git/completeRepo';
+import { parseCommand, runCommands } from '../../core/projects/commands';
+import { explainFile } from '../../core/projects/explain';
+import { REMOTE, type Identities, type Identity } from '../../core/git/completeRepo';
 import { assertGitVersion, commandLog, runGit } from '../../core/git/run';
 import type { FileConflict } from '../../core/git/merge';
 import { analyzeProject, type Analysis } from '../../core/projects/analyze';
@@ -38,6 +40,12 @@ import { DenyList } from '../../core/security/denylist';
 import type { Finding } from '../../core/security/findings';
 import type { HookRunner } from '../../core/security/hookScript';
 import { keepPrivate, remediesFor } from '../../core/security/remedy';
+import {
+  backupsFolder,
+  listBackups,
+  removeBackup,
+  removeOldBackups,
+} from '../../core/storage/backups';
 import { projectStore } from '../../core/storage/projectStore';
 import { privateDirectory, writeAtomic } from '../../core/storage/files';
 import { publicPushUrl } from '../../core/sync/push';
@@ -63,10 +71,13 @@ import {
   type Side,
   type SideResult,
 } from '../../core/sync/send';
+import type { Program } from '../../platform/programs';
+import { findTools, toolProgram, type ToolKind } from '../../platform/tools';
 import { Accounts, GITHUB_URL } from '../../services/accounts';
 import { isRepositoryName, repositoryOf, type Repository } from '../../services/provider';
 import {
   inputs,
+  type AcceptedView,
   type AccountView,
   type AnalysisView,
   type Answer,
@@ -80,6 +91,7 @@ import {
   type Outputs,
   type ProjectDetails,
   type ProjectSummary,
+  type ProtectionView,
   type PublicChoice,
   type ReceiveOutcome,
   type RepositoryView,
@@ -89,18 +101,46 @@ import {
   type StepEvent,
 } from '../shared/contract';
 import { translate, type TextKey } from '../../i18n';
+import {
+  applyProfile,
+  exportProfile,
+  parseProfile,
+  parseTheme,
+  type Automation,
+  type Profile,
+  type Settings,
+} from '../shared/schema';
+import {
+  changedSections,
+  isQuiet,
+  resetSection,
+  settingsFor,
+  type NOTIFIED,
+} from '../shared/settings';
 import { Journal } from './journal';
 import { SettingsFile } from './settings';
 
 /** What only the desktop can do. Replaced in the tests. */
 export interface Desktop {
-  chooseFolder(): Promise<string | undefined>;
+  /** `start`: the folder shown first. */
+  chooseFolder(start?: string): Promise<string | undefined>;
   /** Content of a small text file chosen by the user. */
   chooseCertificate(): Promise<string | undefined>;
   openFolder(folder: string): Promise<void>;
   /** Opens a text file, in the program the user has for that. */
   openText(file: string): Promise<void>;
   openLink(url: string): Promise<void>;
+  chooseProgram(): Promise<string | undefined>;
+  /** Starts a program that goes on without DoublePush. */
+  start(program: Program, cwd: string): Promise<void>;
+  /** Content of a small JSON file chosen by the user. */
+  openDocument(): Promise<string | undefined>;
+  /** false: the user gave up. */
+  saveDocument(name: string, content: string): Promise<boolean>;
+  /** The user is looking at the application: it tells things by itself. */
+  isFocused(): boolean;
+  /** false: this system does not show notifications. */
+  notify(title: string, text: string): boolean;
 }
 
 export interface ServiceOptions {
@@ -141,7 +181,13 @@ interface Undecided {
   resolutions: Map<string, Resolution>;
 }
 
+const NO_AUTOMATION: Automation = { before: [], after: [] };
 const MAXIMUM_EDITED = 4 * 1024 * 1024;
+
+interface Sent {
+  result: SendResult;
+  commandFailure: SendOutcome['commandFailure'];
+}
 
 type Remembered = Partial<Record<Side, SideView>>;
 
@@ -157,6 +203,8 @@ export class Service {
 
   private draft: Draft | undefined;
   private downloaded: Downloaded | undefined;
+  /** Read from a file, and not applied yet. */
+  private profile: Profile | undefined;
   private readonly undecided = new Map<string, Undecided>();
   private setupControl: AbortController | undefined;
   private readonly sends = new Map<string, AbortController>();
@@ -188,13 +236,23 @@ export class Service {
     this.context = { dataDirectory, deny: new DenyList(), runner };
     // Before anything else: folders left half changed by a crash come back as they were.
     this.restored = this.recoverAll();
+    // Whoever needs it waits for it, and gets the error.
+    this.restored.catch(() => undefined);
   }
 
   private async recoverAll(): Promise<string[]> {
-    const { context } = this;
-    const restored = await recoverSetups(context.dataDirectory);
-    await resumeRecoveries(context);
+    const { dataDirectory } = this.context;
+    const restored = await recoverSetups(dataDirectory);
+    await resumeRecoveries(await this.current());
+    const { backupDays } = await this.settings.read();
+    if (backupDays !== null) await removeOldBackups(dataDirectory, backupDays).catch(() => 0);
     return restored;
+  }
+
+  /** With what the user added to the forbidden list. Read each time: it must never be late. */
+  private async current(): Promise<SetupContext> {
+    const { forbidden } = await this.settings.read();
+    return { ...this.context, deny: new DenyList(forbidden) };
   }
 
   /** True while leaving would interrupt something. */
@@ -311,11 +369,12 @@ export class Service {
     // The hook speaks the language of the interface.
     if (record.language !== language)
       await updateProject(this.options.dataDirectory, id, { language });
-    const project = await openProject(id, this.context);
+    const context = await this.current();
+    const project = await openProject(id, context);
     if (!(await exists(project.store.receive))) return project;
     // The application stopped while files were being replaced: this comes before anything else.
     await this.journaled('receive', record.name, () => finishInterrupted(project));
-    return openProject(id, this.context);
+    return openProject(id, context);
   }
 
   private async text(key: TextKey): Promise<string> {
@@ -354,7 +413,7 @@ export class Service {
 
   private async details(project: Project): Promise<ProjectDetails> {
     const { record, repo, complete, store } = project;
-    const { groups } = await this.settings.read();
+    const { groups, automation } = await this.settings.read();
     const preview: Preview = await previewSend(project);
     const last = await lastSend(project);
     const failed = last?.failed ?? [];
@@ -411,6 +470,8 @@ export class Service {
       privateUrl: record.privateUrl,
       publicUrl,
       exclusions: record.exclusions,
+      forbidden: record.forbidden,
+      automation: automation[record.id] ?? NO_AUTOMATION,
       replacedGit: record.undo.replacedGit,
       exposedFindings: record.hold === null ? [] : await this.exposedIn(project),
       accepted: [...(await Allowances.load(store.allowances)).list()],
@@ -477,34 +538,160 @@ export class Service {
     return this.accounts.serversFor(record, url, this.options.credentialHelper);
   }
 
-  /** The name and e-mail of the commits, or an explanation rather than an obscure refusal. */
-  private async identity(project: Project): Promise<Identity | undefined> {
-    const { identity } = await this.settings.read();
-    if (identity) return identity;
+  /**
+   * The authors of the commits: that of the project, of the account, of the application, then of
+   * Git. When there is none, an explanation rather than an obscure refusal.
+   */
+  private async identities(project: Project): Promise<Identities> {
+    const { id, accounts, publicRemote } = project.record;
+    const settings = await this.settings.read();
+    const own = settings.projects[id]?.identity;
+    const known = await this.accounts.list();
+    const authorOf = (side: Side): Identity | undefined => {
+      if (own !== undefined) return own ?? undefined;
+      const account = known.find((item) => item.id === accounts[side]);
+      return account?.identity ?? settings.identity ?? undefined;
+    };
+    const identities = { private: authorOf('private'), public: authorOf('public') };
+    if (identities.private && (identities.public || publicRemote === null)) return identities;
     const name = await project.repo.config('user.name');
     const email = await project.repo.config('user.email');
     if (!name || !email)
       throw new DoublePushError('identity-missing', 'No name or e-mail for the commits.');
-    return undefined;
+    return identities;
+  }
+
+  /** The commands the user typed for this project, then the send, then the other commands. */
+  private async sendWithCommands(
+    project: Project,
+    options: { message: string; sides: 'both' | Side | undefined; signal: AbortSignal },
+  ): Promise<Sent> {
+    const { id, root, publicRemote } = project.record;
+    const { message, signal } = options;
+    const settings = await this.settings.read();
+    const { before, after } = settings.automation[id] ?? NO_AUTOMATION;
+    const wanted = options.sides ?? settingsFor(settings, id).destination;
+    let sides: Side[] = wanted === 'both' ? ['private', 'public'] : [wanted];
+    const run = async (when: 'before' | 'after'): Promise<Sent['commandFailure']> => {
+      const commands = when === 'before' ? before : after;
+      if (commands.length === 0) return null;
+      this.options.onStep({ id, step: `running-${when}` });
+      try {
+        await runCommands(root, commands, signal);
+        return null;
+      } catch (error) {
+        const failure = this.failure(error);
+        if (failure.code === 'aborted') throw error;
+        return { when, failure };
+      }
+    };
+
+    let commandFailure = await run('before');
+    // It may have put other hooks in place, such as those of Husky.
+    const current = before.length === 0 ? project : await this.open(id);
+    const refused = commandFailure !== null && sides.includes('public') && publicRemote !== null;
+    // Whatever was being checked is not known to be good: only the backup leaves.
+    if (commandFailure !== null) sides = sides.filter((side) => side === 'private');
+    const result: SendResult =
+      sides.length === 0
+        ? {
+            private: { status: 'skipped' },
+            public: { status: 'skipped' },
+            skipped: [],
+            excluded: [],
+          }
+        : await sendAll(current, await this.servers(current), {
+            message,
+            sides,
+            signal,
+            identities: await this.identities(current),
+            onStep: (step) => {
+              this.options.onStep({ id, step });
+            },
+          });
+    if (refused && commandFailure) {
+      const { code, message: reason } = commandFailure.failure;
+      result.public = { status: 'blocked', error: { code, message: reason } };
+    }
+    const states = [result.private.status, result.public.status];
+    const isGood = !states.some((status) => isBad(status));
+    if (commandFailure === null && isGood && states.includes('sent'))
+      commandFailure = await run('after');
+    return { result, commandFailure };
+  }
+
+  // --- Notifications ------------------------------------------------------------------------
+
+  /** Only when the user is not already looking. Nothing but the name of the project is told. */
+  private async notify(
+    id: string,
+    name: string,
+    event: (typeof NOTIFIED)[number],
+    key: TextKey,
+  ): Promise<void> {
+    try {
+      const settings = await this.settings.read();
+      if (this.options.desktop.isFocused() || isQuiet(settings.quietHours)) return;
+      if (settingsFor(settings, id).notifications[event])
+        this.options.desktop.notify(name, await this.text(key));
+    } catch {
+      // What was done does not depend on it.
+    }
+  }
+
+  // --- Settings -----------------------------------------------------------------------------
+
+  /** Everything that depends on the forbidden list, brought up to date at once. */
+  private async protectAll(): Promise<void> {
+    for (const { id } of await listProjects(this.options.dataDirectory))
+      // A project that cannot be opened cannot be sent either: its turn comes when it can.
+      await this.exclusive(id, () => this.open(id)).catch(() => undefined);
+  }
+
+  private async adopt(update: (settings: Settings) => Settings): Promise<Settings> {
+    const before = await this.settings.read();
+    const next = await this.settings.change(update);
+    if (before.forbidden.join('\n') !== next.forbidden.join('\n')) await this.protectAll();
+    return next;
+  }
+
+  private async assertUnlocked(): Promise<void> {
+    if ((await this.settings.read()).valuesLocked)
+      throw new DoublePushError('values-locked', 'The settings forbid to display values.');
+  }
+
+  private async chooseFolder(): Promise<string | undefined> {
+    const { projectsFolder } = await this.settings.read();
+    return this.options.desktop.chooseFolder(projectsFolder ?? undefined);
+  }
+
+  private async startTool(kind: ToolKind, cwd: string, targets: readonly string[]): Promise<void> {
+    const choice = (await this.settings.read())[kind];
+    const program = choice && (await toolProgram(kind, choice));
+    if (!program) throw new DoublePushError('program-missing', `No ${kind} was found.`);
+    await this.options.desktop.start(
+      { file: program.file, args: [...program.args, ...targets] },
+      cwd,
+    );
   }
 
   private async send(
     id: string,
     action: 'send' | 'retry',
-    operation: (project: Project, control: AbortController) => Promise<SendResult>,
+    operation: (project: Project, control: AbortController) => Promise<Sent>,
   ): Promise<SendOutcome> {
     if (this.sends.has(id)) throw new DoublePushError('locked', 'A send is already in progress.');
     const control = new AbortController();
     this.sends.set(id, control);
     const { name } = await this.record(id);
     try {
-      return await this.exclusive(id, () =>
+      const outcome = await this.exclusive(id, () =>
         this.journaled(
           action,
           name,
           async (commands) => {
             const project = await this.open(id);
-            const result = await operation(project, control);
+            const { result, commandFailure } = await operation(project, control);
             this.answers.set(id, this.answersFrom(result));
             return {
               private: this.outcome(result.private),
@@ -513,30 +700,42 @@ export class Service {
               skipped: result.skipped,
               excluded: result.excluded,
               commands: commands.map((command) => this.clean(command)),
+              commandFailure,
             } satisfies SendOutcome;
           },
           (result) => {
             const sides = [result.private, result.public];
-            const bad = sides.filter(({ status }) =>
-              ['failed', 'blocked', 'behind'].includes(status),
-            );
+            const bad = sides.filter(({ status }) => isBad(status));
             const asked = sides.filter(({ status }) => status !== 'skipped');
             const cancelled = sides.some(({ failure }) => failure?.code === 'aborted');
+            const { commandFailure } = result;
             return {
               outcome: cancelled
                 ? 'cancelled'
                 : bad.length === 0
-                  ? 'ok'
+                  ? commandFailure
+                    ? 'partial'
+                    : 'ok'
                   : bad.length < asked.length
                     ? 'partial'
                     : 'failed',
               private: result.private.status,
               public: result.public.status,
-              failure: bad.find(({ failure }) => failure)?.failure ?? null,
+              failure:
+                bad.find(({ failure }) => failure)?.failure ?? commandFailure?.failure ?? null,
             };
           },
         ),
       );
+      const states = [outcome.private.status, outcome.public.status];
+      if (outcome.commandFailure || states.some((status) => isBad(status)))
+        await this.notify(id, name, 'problem', 'notify.problem');
+      else if (states.includes('sent')) await this.notify(id, name, 'sent', 'notify.sent');
+      return outcome;
+    } catch (error) {
+      if (this.failure(error).code !== 'aborted')
+        await this.notify(id, name, 'problem', 'notify.problem');
+      throw error;
     } finally {
       this.sends.delete(id);
     }
@@ -621,7 +820,7 @@ export class Service {
           local: await this.text('receive.commit.local'),
           merge: await this.text('receive.commit.merge'),
         },
-        identity: await this.identity(project),
+        identities: await this.identities(project),
         signal: control.signal,
         onStep: (step) => {
           this.options.onStep({ id, step });
@@ -647,7 +846,7 @@ export class Service {
       return this.receiveOutcome(result, commands);
     };
     try {
-      return await this.exclusive(id, () =>
+      const outcome = await this.exclusive(id, () =>
         this.journaled('receive', name, operation, ({ received }) => {
           const sides = received ? [received.private, received.public] : [];
           const failed = sides.filter(({ status }) => status === 'failed');
@@ -665,6 +864,11 @@ export class Service {
           };
         }),
       );
+      const { received } = outcome;
+      if (received === null) await this.notify(id, name, 'received', 'notify.conflicts');
+      else if (received.private.status === 'received' || received.public.status === 'received')
+        await this.notify(id, name, 'received', 'notify.received');
+      return outcome;
     } finally {
       this.sends.delete(id);
     }
@@ -703,7 +907,7 @@ export class Service {
 
   // --- Adding a project ---------------------------------------------------------------------
 
-  private analysisView(analysis: Analysis): AnalysisView {
+  private async analysisView(analysis: Analysis): Promise<AnalysisView> {
     const { gitignore, publicRemote } = analysis;
     return {
       root: analysis.root,
@@ -719,7 +923,7 @@ export class Service {
       exposedFindings: analysis.exposedFindings,
       unpublishedCommits: analysis.unpublishedCommits,
       gitignore: gitignore ?? null,
-      defaultExclusions: [...DEFAULT_EXCLUSIONS],
+      defaultExclusions: analysis.suggested?.exclusions ?? (await this.settings.read()).exclusions,
     };
   }
 
@@ -732,13 +936,13 @@ export class Service {
     const control = new AbortController();
     this.setupControl = control;
     try {
-      const { dataDirectory, deny } = this.context;
+      const { dataDirectory, deny } = await this.current();
       const { signal } = control;
       const { folder } = base;
       const analysis = await analyzeProject({ folder, dataDirectory, deny, signal, ...options });
       if (signal.aborted) throw new DoublePushError('aborted', 'The operation was cancelled.');
       this.draft = { ...base, analysis };
-      return this.analysisView(analysis);
+      return await this.analysisView(analysis);
     } finally {
       if (this.setupControl === control) this.setupControl = undefined;
     }
@@ -804,10 +1008,11 @@ export class Service {
       url !== undefined && account !== undefined
         ? await this.accounts.publicAccess(account, url, this.options.credentialHelper)
         : undefined;
+    const context = await this.current();
     const control = new AbortController();
     this.setupControl = control;
     return {
-      context: { ...this.context, signal: control.signal, publicAccess },
+      context: { ...context, signal: control.signal, publicAccess },
       end: () => {
         this.setupControl = undefined;
       },
@@ -819,17 +1024,20 @@ export class Service {
   private async accountViews(): Promise<AccountView[]> {
     const records = await listProjects(this.options.dataDirectory);
     return Promise.all(
-      (await this.accounts.list()).map(async ({ id, kind, url, login, allowInsecure }) => ({
-        id,
-        kind,
-        url,
-        login,
-        allowInsecure,
-        hasToken: await this.accounts.hasToken(id),
-        projects: records
-          .filter(({ accounts }) => accounts.private === id || accounts.public === id)
-          .map(({ name }) => name),
-      })),
+      (await this.accounts.list()).map(
+        async ({ id, kind, url, login, allowInsecure, identity }) => ({
+          id,
+          kind,
+          url,
+          login,
+          allowInsecure,
+          hasToken: await this.accounts.hasToken(id),
+          identity,
+          projects: records
+            .filter(({ accounts }) => accounts.private === id || accounts.public === id)
+            .map(({ name }) => name),
+        }),
+      ),
     );
   }
 
@@ -904,6 +1112,124 @@ export class Service {
       return null;
     },
 
+    'app.files': async ({ exclusions, forbidden, everywhere }) =>
+      this.journaled('files-update', null, async () => {
+        const { dataDirectory } = this.options;
+        const before = (await this.settings.read()).exclusions;
+        const next = await this.adopt((settings) => ({ ...settings, exclusions, forbidden }));
+        if (!everywhere) return next;
+        const added = exclusions.filter((item) => !before.includes(item));
+        const removed = before.filter((item) => !exclusions.includes(item));
+        for (const record of await listProjects(dataDirectory)) {
+          const kept = record.exclusions.filter((item) => !removed.includes(item));
+          const own = [...new Set([...kept, ...added])];
+          if (own.join('\n') === record.exclusions.join('\n') || !(await exists(record.root)))
+            continue;
+          await this.exclusive(record.id, () =>
+            updateProject(dataDirectory, record.id, { exclusions: own }),
+          );
+        }
+        return next;
+      }),
+    'app.reset': ({ section }) => this.adopt((settings) => resetSection(settings, section)),
+    'app.tools': async () => ({
+      editor: await findTools('editor'),
+      terminal: await findTools('terminal'),
+    }),
+    'app.tool': async ({ kind, choice }) => {
+      let program: Settings['editor'] = null;
+      if (choice.to === 'known') {
+        if (!(await findTools(kind)).some(({ id }) => id === choice.id))
+          throw new DoublePushError('program-missing', 'This program is not installed.');
+        program = { id: choice.id };
+      } else if (choice.to === 'custom') {
+        const file = await this.options.desktop.chooseProgram();
+        if (file === undefined) return this.settings.read();
+        program = { file };
+        if (!(await toolProgram(kind, program)))
+          throw new DoublePushError('program-missing', 'This file is not a program.');
+      }
+      return this.settings.change((settings) => ({ ...settings, [kind]: program }));
+    },
+    'app.projectsFolder': async ({ action }) => {
+      let projectsFolder: string | null = null;
+      if (action === 'choose') {
+        const chosen = await this.chooseFolder();
+        if (chosen === undefined) return this.settings.read();
+        projectsFolder = chosen;
+      }
+      return this.settings.change((settings) => ({ ...settings, projectsFolder }));
+    },
+    'app.notify': async () =>
+      this.options.desktop.notify('DoublePush', await this.text('notify.test')),
+
+    'theme.import': async () => {
+      const text = await this.options.desktop.openDocument();
+      if (text === undefined) return null;
+      const theme = parseTheme(text);
+      if (!theme) throw new DoublePushError('invalid-file', 'This file is not a theme.');
+      return theme;
+    },
+    'theme.export': (theme) =>
+      this.options.desktop.saveDocument(
+        `${fileName(theme.nom)}.json`,
+        JSON.stringify(theme, null, 2) + '\n',
+      ),
+    'profile.export': async () =>
+      this.options.desktop.saveDocument(
+        'doublepush-settings.json',
+        exportProfile(await this.settings.read()),
+      ),
+    'profile.choose': async () => {
+      const text = await this.options.desktop.openDocument();
+      if (text === undefined) return null;
+      this.profile = parseProfile(text);
+      if (!this.profile) throw new DoublePushError('invalid-file', 'These are not settings.');
+      const settings = await this.settings.read();
+      return { sections: changedSections(settings, applyProfile(settings, this.profile)) };
+    },
+    'profile.apply': async () => {
+      const { profile } = this;
+      if (!profile) throw new DoublePushError('invalid-file', 'Choose the file again.');
+      this.profile = undefined;
+      return this.adopt((settings) => applyProfile(settings, profile));
+    },
+
+    'backups.list': () => listBackups(this.options.dataDirectory),
+    'backups.remove': async (backup) => {
+      const { dataDirectory } = this.options;
+      await this.journaled('remove-backup', null, () => removeBackup(dataDirectory, backup));
+      return listBackups(dataDirectory);
+    },
+    'backups.open': async () => {
+      const folder = backupsFolder(this.options.dataDirectory);
+      await privateDirectory(folder);
+      await this.options.desktop.openFolder(folder);
+      return null;
+    },
+
+    'security.check': async () => {
+      const views: ProtectionView[] = [];
+      for (const { id, name } of await listProjects(this.options.dataDirectory))
+        try {
+          const { hookRepaired } = await this.exclusive(id, () => this.open(id));
+          views.push({ id, name, state: hookRepaired ? 'repaired' : 'intact', failure: null });
+        } catch (error) {
+          views.push({ id, name, state: 'unavailable', failure: this.failure(error) });
+        }
+      return views;
+    },
+    'security.accepted': async () => {
+      const { dataDirectory } = this.options;
+      const views: AcceptedView[] = [];
+      for (const { id, name } of await listProjects(dataDirectory))
+        for (const item of (
+          await Allowances.load(projectStore(dataDirectory, id).allowances)
+        ).list())
+          views.push({ project: { id, name }, ...item });
+      return views.sort((a, b) => b.at.localeCompare(a.at));
+    },
+
     'accounts.list': () => this.accountViews(),
     'accounts.add': async (input) => {
       const { account, test } = await this.journaled('add-account', null, () =>
@@ -931,6 +1257,10 @@ export class Service {
       await this.journaled('remove-account', null, () => this.accounts.remove(id));
       return null;
     },
+    'accounts.identity': async ({ id, identity }) => {
+      await this.accounts.setIdentity(id, identity);
+      return null;
+    },
     'accounts.repositories': async ({ id }) =>
       (await (await this.accounts.provider(id)).provider.list())
         .filter((repository) => repository.canPush && !repository.archived)
@@ -951,7 +1281,7 @@ export class Service {
     },
 
     'setup.choose': async () => {
-      const folder = await this.options.desktop.chooseFolder();
+      const folder = await this.chooseFolder();
       return folder === undefined ? null : this.analyze({ folder });
     },
     'setup.analyze': ({ publicRemote }) => {
@@ -1030,7 +1360,7 @@ export class Service {
     },
     'recover.choose': async () => {
       const downloaded = this.currentDownload();
-      const folder = await this.options.desktop.chooseFolder();
+      const folder = await this.chooseFolder();
       if (folder !== undefined) downloaded.parent = folder;
       return downloaded.parent ?? null;
     },
@@ -1066,6 +1396,7 @@ export class Service {
               publicAccount: publicAccount ?? undefined,
               privateConfirmed: input.confirmed,
               confirmDiverged: input.confirmDiverged,
+              exclusions: (await this.settings.read()).exclusions,
               language: await this.language(),
             },
             context,
@@ -1130,26 +1461,20 @@ export class Service {
         ? Promise.resolve({ ...shown, busy: true })
         : this.refreshed(id);
     },
-    'project.send': ({ id, message }) =>
-      this.send(id, 'send', async (project, { signal }) =>
-        sendAll(project, await this.servers(project), {
-          message,
-          signal,
-          identity: await this.identity(project),
-          onStep: (step) => {
-            this.options.onStep({ id, step });
-          },
-        }),
+    'project.send': ({ id, message, sides }) =>
+      this.send(id, 'send', (project, { signal }) =>
+        this.sendWithCommands(project, { message, sides, signal }),
       ),
     'project.retry': ({ id }) =>
-      this.send(id, 'retry', async (project, { signal }) =>
-        retrySend(project, await this.servers(project), {
+      this.send(id, 'retry', async (project, { signal }) => ({
+        result: await retrySend(project, await this.servers(project), {
           signal,
           onStep: (step) => {
             this.options.onStep({ id, step });
           },
         }),
-      ),
+        commandFailure: null,
+      })),
     'project.receive': ({ id, decisions }) => this.receive(id, decisions),
     'project.leaveConflicts': ({ id }) =>
       this.exclusive(id, async () => {
@@ -1158,13 +1483,19 @@ export class Service {
         return null;
       }),
     'project.conflictTexts': ({ id, conflict }) =>
-      this.exclusive(id, async () =>
-        readVersions(await this.open(id), this.conflictOf(id, conflict)),
-      ),
+      this.exclusive(id, async () => {
+        const project = await this.open(id);
+        const found = this.conflictOf(id, conflict);
+        const { conflicts } = this.undecided.get(id) ?? { conflicts: [] };
+        if (conflicts.find((item) => item.id === conflict)?.private !== false)
+          await this.assertUnlocked();
+        return readVersions(project, found);
+      }),
     'project.conflictKey': ({ id, conflict, key }) =>
-      this.exclusive(id, async () =>
-        readEnvValues(await this.open(id), this.conflictOf(id, conflict), key),
-      ),
+      this.exclusive(id, async () => {
+        await this.assertUnlocked();
+        return readEnvValues(await this.open(id), this.conflictOf(id, conflict), key);
+      }),
     'project.conflictEditor': ({ id, conflict: wanted }) =>
       this.exclusive(id, async () => {
         const project = await this.open(id);
@@ -1179,7 +1510,9 @@ export class Service {
           await privateDirectory(path.dirname(file));
           await writeAtomic(file, await readMarked(project, conflict, labels));
         }
-        await this.options.desktop.openText(file);
+        const { editor } = await this.settings.read();
+        if (editor) await this.startTool('editor', path.dirname(file), [file]);
+        else await this.options.desktop.openText(file);
         return null;
       }),
     'project.lineEndings': ({ id }) =>
@@ -1229,21 +1562,58 @@ export class Service {
     'project.privateFiles': ({ id }) =>
       this.exclusive(id, async () => listPrivateFiles(await this.open(id))),
     'project.history': ({ id }) => this.exclusive(id, async () => readHistory(await this.open(id))),
-    'project.update': ({ id, name, group, exclusions }) =>
+    'project.update': ({ id, name, group, exclusions, forbidden }) =>
       this.exclusive(id, async () => {
         await this.journaled('update-project', name, () =>
-          updateProject(this.options.dataDirectory, id, { name: name.trim(), exclusions }),
+          updateProject(this.options.dataDirectory, id, {
+            name: name.trim(),
+            exclusions,
+            forbidden,
+          }),
         );
         await this.settings.change((settings) => ({
           ...settings,
-          groups: withGroup(settings.groups, id, group.trim()),
+          groups:
+            group.trim() === ''
+              ? without(settings.groups, id)
+              : { ...settings.groups, [id]: group.trim() },
         }));
         return this.details(await this.open(id));
       }),
+    'project.choices': async ({ id, choices }) => {
+      await this.record(id);
+      const own = definedOnly(choices);
+      return this.settings.change((settings) => ({
+        ...settings,
+        projects:
+          Object.keys(own).length === 0
+            ? without(settings.projects, id)
+            : { ...settings.projects, [id]: own },
+      }));
+    },
+    'project.automation': ({ id, automation }) =>
+      this.exclusive(id, async () => {
+        for (const line of [...automation.before, ...automation.after]) parseCommand(line);
+        const project = await this.open(id);
+        await this.settings.change((settings) => ({
+          ...settings,
+          automation: { ...settings.automation, [id]: automation },
+        }));
+        return this.details(project);
+      }),
+    'project.explain': ({ id, path: file }) =>
+      this.exclusive(id, async () => explainFile(await this.open(id), file)),
+    'project.tool': async ({ id, kind }) => {
+      const { root } = await this.record(id);
+      await this.startTool(kind, root, kind === 'editor' ? [root] : []);
+      return null;
+    },
     'project.keysChanged': ({ id }) =>
       this.exclusive(id, async () => {
         const { name } = await this.record(id);
-        await this.journaled('keys-changed', name, () => acknowledgeExposure(id, this.context));
+        await this.journaled('keys-changed', name, async () =>
+          acknowledgeExposure(id, await this.current()),
+        );
         this.exposed.delete(id);
         return this.details(await this.open(id));
       }),
@@ -1285,7 +1655,9 @@ export class Service {
       this.forget(id);
       await this.settings.change((settings) => ({
         ...settings,
-        groups: withGroup(settings.groups, id, ''),
+        groups: without(settings.groups, id),
+        projects: without(settings.projects, id),
+        automation: without(settings.automation, id),
       }));
       return result;
     },
@@ -1336,10 +1708,13 @@ const definedOnly = <T extends object>(value: T): { [K in keyof T]: NonNullable<
     [K in keyof T]: NonNullable<T[K]>;
   };
 
-function withGroup(groups: Record<string, string>, id: string, group: string): typeof groups {
-  const others = Object.entries(groups).filter(([key]) => key !== id);
-  return Object.fromEntries(group === '' ? others : [...others, [id, group]]);
-}
+const isBad = (status: string): boolean => ['failed', 'blocked', 'behind'].includes(status);
+
+const without = <T>(values: Record<string, T>, id: string): Record<string, T> =>
+  Object.fromEntries(Object.entries(values).filter(([key]) => key !== id));
+
+/** A name every system accepts. The user can still change it in the dialog. */
+const fileName = (text: string): string => text.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'theme';
 
 /** The only addresses the interface can open. */
 function linkOf(link: Input<'app.link'>): string {

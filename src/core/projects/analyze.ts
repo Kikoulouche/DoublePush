@@ -157,7 +157,7 @@ export interface AnalyzeOptions {
 
 /** Looks at a folder and says what adding it involves. Modifies nothing in it. */
 export async function analyzeProject(options: AnalyzeOptions): Promise<Analysis> {
-  const { deny, signal } = options;
+  const { signal } = options;
   const root = await resolveProjectRoot(options.folder, options.dataDirectory);
   const allowances = options.allowances ?? Allowances.temporary();
   const obstacles = new Set<Obstacle>();
@@ -167,6 +167,7 @@ export async function analyzeProject(options: AnalyzeOptions): Promise<Analysis>
   const hasIgnore = await exists(path.join(root, '.gitignore'));
   const projectFile = await readIfPresent(path.join(root, PROJECT_FILE));
   const suggested = projectFile === undefined ? undefined : parseProjectFile(projectFile);
+  const deny = options.deny.with(suggested?.forbidden ?? []);
   if (projectFile !== undefined && !suggested) warnings.add('invalid-project-file');
 
   const analysis: Analysis = {

@@ -5,12 +5,11 @@ import { call } from '../api';
 import { useAction, useApp } from '../context';
 import { Banner, Button, Choice, Dialog, FailureBanner, Field, Icon, Section } from '../ui';
 import { when } from '../ui/format';
-
-const toLines = (text: string): string[] =>
-  text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '');
+import { AutomationForm } from './automation';
+import { linesOf } from './controls';
+import { ExplainFile } from './explain';
+import { ForbiddenForm } from './generalSettings';
+import { OwnSettings } from './ownSettings';
 
 export function ProjectSettingsTab({
   project,
@@ -19,7 +18,7 @@ export function ProjectSettingsTab({
   project: ProjectDetails;
   onChange: (project: ProjectDetails) => void;
 }): ReactNode {
-  const { t, go, announce, language } = useApp();
+  const { t, go, announce, language, settings } = useApp();
   const { id } = project;
   const [name, setName] = useState(project.name);
   const [group, setGroup] = useState(project.group);
@@ -34,7 +33,8 @@ export function ProjectSettingsTab({
         onSubmit={(event) => {
           event.preventDefault();
           saving.run(async () => {
-            const change = { id, name, group, exclusions: toLines(exclusions) };
+            const { forbidden } = project;
+            const change = { id, name, group, exclusions: linesOf(exclusions), forbidden };
             onChange(await call('project.update', change));
             announce(t('common.saved'));
           });
@@ -80,10 +80,40 @@ export function ProjectSettingsTab({
           )}
         </Field>
         <FailureBanner failure={saving.failure} />
-        <Button look="main" type="submit" busy={saving.busy}>
-          {t('common.save')}
-        </Button>
+        <div className="flex flex-wrap gap-3">
+          <Button look="main" type="submit" busy={saving.busy}>
+            {t('common.save')}
+          </Button>
+          <Button
+            aria-label={`${t('ps.back')} : ${t('ps.exclusions')}`}
+            disabled={exclusions === settings.exclusions.join('\n')}
+            onClick={() => {
+              setExclusions(settings.exclusions.join('\n'));
+            }}
+          >
+            {t('ps.back')}
+          </Button>
+        </div>
       </form>
+
+      <ForbiddenForm
+        key={project.forbidden.join('\n')}
+        label={t('ps.forbidden')}
+        help={t('ps.forbidden.help')}
+        value={project.forbidden}
+        onSave={async (forbidden) => {
+          const { name: saved, group: place, exclusions: kept } = project;
+          const change = { id, name: saved, group: place, exclusions: kept, forbidden };
+          onChange(await call('project.update', change));
+        }}
+      />
+
+      <Section title={t('explain.title')}>
+        <ExplainFile id={id} />
+      </Section>
+
+      <OwnSettings id={id} />
+      <AutomationForm project={project} onChange={onChange} />
 
       <Section title={t('ps.addresses')}>
         <Address side="private" url={project.privateUrl} />

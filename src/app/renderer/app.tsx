@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import symbolDark from '../../../charte/logo/logo-horizontal-fond-sombre.svg';
 import symbolLight from '../../../charte/logo/logo-horizontal-fond-clair.svg';
 import { translate } from '../../i18n';
-import type { Failure, Settings, StartInfo } from '../shared/contract';
+import type { Failure, StartInfo } from '../shared/contract';
+import type { Settings, ThemeFile } from '../shared/schema';
+import { combination, SHORTCUT_ACTIONS, type ShortcutAction } from '../shared/shortcuts';
+import { BUILT_IN, COLORS, themeOf, type BuiltIn } from '../shared/theme';
 import { call, failureOf } from './api';
 import { Context, type AppContext, type Route } from './context';
 import { AddProject, ConnectPublic } from './pages/add';
@@ -13,8 +16,6 @@ import { RecoverProject } from './pages/recover';
 import { SettingsPage } from './pages/settings';
 import { Welcome } from './pages/welcome';
 import { Icon, type IconName } from './ui';
-
-type ThemeName = Exclude<Settings['theme'], 'system'>;
 
 function useMedia(query: string): boolean {
   const [matches, setMatches] = useState(() => matchMedia(query).matches);
@@ -31,12 +32,45 @@ function useMedia(query: string): boolean {
   return matches;
 }
 
-function useTheme(theme: Settings['theme']): ThemeName {
+function useSystemTheme(): BuiltIn {
   const dark = useMedia('(prefers-color-scheme: dark)');
   const contrast = useMedia('(prefers-contrast: more)');
-  if (theme !== 'system') return theme;
   if (contrast) return 'contraste';
   return dark ? 'petrole' : 'brume';
+}
+
+/** Built-in themes come from the style sheet of the brand. The others are put over one of them. */
+function showTheme(theme: ThemeFile, choice: string): void {
+  const { style, dataset } = document.documentElement;
+  const known = BUILT_IN.find((name) => name === choice);
+  dataset['theme'] = known ?? (theme.mode === 'clair' ? 'brume' : 'petrole');
+  for (const name of COLORS)
+    if (known) style.removeProperty(`--dp-${name}`);
+    else style.setProperty(`--dp-${name}`, theme.couleurs[name]);
+}
+
+/** Runs what the open page gave to each shortcut. */
+function useShortcuts(
+  shortcuts: Settings['shortcuts'],
+  bindings: ReadonlyMap<ShortcutAction, () => void>,
+): void {
+  useEffect(() => {
+    const press = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || event.repeat) return;
+      // A question is being asked: nothing else can happen.
+      if (document.querySelector('dialog[open]')) return;
+      const keys = combination(event);
+      const action = SHORTCUT_ACTIONS.find((item) => keys !== '' && shortcuts[item] === keys);
+      const run = action && bindings.get(action);
+      if (!run) return;
+      event.preventDefault();
+      run();
+    };
+    addEventListener('keydown', press);
+    return () => {
+      removeEventListener('keydown', press);
+    };
+  }, [shortcuts, bindings]);
 }
 
 /** The start failed: nothing is known yet, not even the language. */
@@ -87,14 +121,35 @@ function Shell({
 }): ReactNode {
   const [route, go] = useState<Route>({ page: 'projects' });
   const [message, setMessage] = useState({ text: '', turn: 0 });
-  const theme = useTheme(settings.theme);
+  const [draft, tryTheme] = useState<ThemeFile | null>(null);
+  const [bindings] = useState(() => new Map<ShortcutAction, () => void>());
+  const system = useSystemTheme();
+  const { theme: chosen, customThemes, font, textSize, density, corners, motion } = settings;
+  const theme = useMemo(
+    () => draft ?? themeOf(chosen, system, customThemes),
+    [draft, chosen, system, customThemes],
+  );
   const language = settings.language === 'system' ? start.systemLanguage : settings.language;
 
   useEffect(() => {
-    document.documentElement.dataset['theme'] = theme;
-    document.documentElement.dataset['textSize'] = settings.textSize;
-    document.documentElement.lang = language;
-  }, [theme, settings.textSize, language]);
+    // A custom theme that is gone gives the one of the system.
+    const isGone = !BUILT_IN.some((name) => name === chosen) && !('id' in theme);
+    showTheme(theme, draft ? '' : isGone ? system : chosen);
+  }, [theme, draft, chosen, system]);
+  useEffect(() => {
+    const root = document.documentElement;
+    Object.assign(root.dataset, { textSize, font, density, corners, motion });
+    root.lang = language;
+  }, [textSize, font, density, corners, motion, language]);
+
+  useEffect(() => {
+    const pages = { projects: 'projects', journal: 'journal', settings: 'settings', add: 'add' };
+    for (const [action, page] of Object.entries(pages))
+      bindings.set(action as ShortcutAction, () => {
+        go({ page } as Route);
+      });
+  }, [bindings]);
+  useShortcuts(settings.shortcuts, bindings);
 
   useEffect(() => {
     if (message.text === '') return undefined;
@@ -116,7 +171,7 @@ function Shell({
       go,
       save: async (change) => {
         // Shown at once: a choice must not wait for the disk.
-        onSettings({ ...settings, ...change });
+        onSettings({ ...settings, ...change } as Settings);
         try {
           onSettings(await call('app.settings', change));
         } catch (error) {
@@ -124,18 +179,21 @@ function Shell({
           throw error;
         }
       },
+      adopt: onSettings,
+      tryTheme,
+      bindings,
       announce: (text) => {
         setMessage(({ turn }) => ({ text, turn: turn + 1 }));
       },
     }),
-    [start, settings, language, onSettings],
+    [start, settings, language, onSettings, bindings],
   );
   const { t } = context;
 
   if (!settings.welcomed)
     return (
       <Context value={context}>
-        <Welcome theme={theme} onCheckGit={onRestart} onEnd={go} />
+        <Welcome mode={theme.mode} onCheckGit={onRestart} onEnd={go} />
       </Context>
     );
 
@@ -157,12 +215,12 @@ function Shell({
 
   return (
     <Context value={context}>
-      <div className="flex h-screen">
+      <div className={`flex h-screen ${settings.sidebar === 'right' ? 'flex-row-reverse' : ''}`}>
         <nav
           aria-label={t('nav.main')}
-          className="flex w-52 flex-none flex-col gap-1 overflow-y-auto border-r border-line bg-surface px-3 py-5"
+          className={`flex w-52 flex-none flex-col gap-1 overflow-y-auto border-line bg-surface px-3 py-5 ${settings.sidebar === 'right' ? 'border-l' : 'border-r'}`}
         >
-          <Logo theme={theme} className="mb-6 ml-2 h-7 w-fit" />
+          <Logo mode={theme.mode} className="mb-6 ml-2 h-7 w-fit" />
           {links.map((link) => {
             const current = link.pages.includes(route.page);
             return (
@@ -198,13 +256,15 @@ function Shell({
   );
 }
 
-export function Logo({ theme, className }: { theme: ThemeName; className: string }): ReactNode {
+export function Logo({
+  mode,
+  className,
+}: {
+  mode: ThemeFile['mode'];
+  className: string;
+}): ReactNode {
   return (
-    <img
-      src={theme === 'brume' ? symbolLight : symbolDark}
-      alt="DoublePush"
-      className={className}
-    />
+    <img src={mode === 'clair' ? symbolLight : symbolDark} alt="DoublePush" className={className} />
   );
 }
 
@@ -232,6 +292,6 @@ function Page({ route }: { route: Route }): ReactNode {
     case 'journal':
       return <JournalPage />;
     case 'settings':
-      return <SettingsPage />;
+      return <SettingsPage first={route.section} />;
   }
 }

@@ -76,7 +76,7 @@ export function Conflicts({
   return (
     <section
       aria-label={t('conflict.title', { count: conflicts.length })}
-      className="space-y-5 rounded-[10px] border border-edge bg-surface p-5"
+      className="space-y-5 rounded-box border border-edge bg-surface p-5"
     >
       <div className="space-y-2">
         <h2>{t('conflict.title', { count: conflicts.length })}</h2>
@@ -154,7 +154,7 @@ interface ConflictProps {
 }
 
 function FileConflict({ id, conflict, decision, onDecision }: ConflictProps): ReactNode {
-  const { t } = useApp();
+  const { t, settings } = useApp();
   const { kind } = conflict;
   const [texts, setTexts] = useState<Versions>();
   const opening = useAction();
@@ -203,7 +203,7 @@ function FileConflict({ id, conflict, decision, onDecision }: ConflictProps): Re
             {t('conflict.edit.open')}
           </Button>
         )}
-        {kind === 'text' && !texts && (
+        {kind === 'text' && !texts && !(settings.valuesLocked && conflict.private) && (
           <Button
             look="quiet"
             busy={reading.busy}
@@ -337,7 +337,7 @@ export function Received({ outcome }: { outcome: ReceiveOutcome }): ReactNode {
     <section
       aria-label={t('received.title')}
       role="status"
-      className="space-y-4 rounded-[10px] border border-line bg-surface p-5"
+      className="space-y-4 rounded-box border border-line bg-surface p-5"
     >
       <h2>{t('received.title')}</h2>
       {(['private', 'public'] as const).map((side) => {

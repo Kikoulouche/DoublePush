@@ -24,6 +24,20 @@ interface Rule {
   expression: RegExp;
 }
 
+const MAXIMUM_ADDITION = 100;
+
+/**
+ * Whether a user may add this name. At most three "*": more of them, tried on a long name, could
+ * take forever. A pattern without any letter would close the public side to everything.
+ */
+export const isForbiddenPattern = (pattern: string): boolean =>
+  pattern.length <= MAXIMUM_ADDITION &&
+  pattern === pattern.trim() &&
+  /[\p{L}\p{N}]/u.test(pattern) &&
+  !/[\\\p{Cc}]|\/./u.test(pattern) &&
+  !pattern.startsWith('/') &&
+  pattern.split('*').length <= 4;
+
 /** The only wildcards are "*" and "?". They never cross a folder separator. */
 function compile(pattern: string): Rule {
   const directoryOnly = pattern.endsWith('/');
@@ -39,12 +53,24 @@ function compile(pattern: string): Rule {
 
 /** User additions extend the built-in list. Nothing can shorten it. */
 export class DenyList {
-  readonly patterns: readonly string[];
-  private readonly rules: readonly Rule[];
+  /** What was added to the built-in list. */
+  readonly additions: readonly string[];
+  private readonly builtIn: readonly Rule[];
+  private readonly added: readonly Rule[];
 
   constructor(additions: readonly string[] = []) {
-    this.patterns = [...new Set([...FORBIDDEN_PATTERNS, ...additions])];
-    this.rules = this.patterns.map(compile);
+    this.additions = [...new Set(additions)].filter((item) => !FORBIDDEN_PATTERNS.includes(item));
+    this.builtIn = FORBIDDEN_PATTERNS.map(compile);
+    this.added = this.additions.map(compile);
+  }
+
+  get patterns(): readonly string[] {
+    return [...FORBIDDEN_PATTERNS, ...this.additions];
+  }
+
+  /** A longer list. There is no way to get a shorter one. */
+  with(additions: readonly string[]): DenyList {
+    return additions.length === 0 ? this : new DenyList([...this.additions, ...additions]);
   }
 
   /** The pattern that forbids this path, checked against every folder of the path too. */
@@ -52,8 +78,9 @@ export class DenyList {
     const segments = path.split('/').filter((segment) => segment !== '');
     for (const [index, segment] of segments.entries()) {
       const isFile = index === segments.length - 1;
-      if (isFile && ALLOWED_NAMES.includes(segment.toLowerCase())) continue;
-      const rule = this.rules.find(
+      // The exceptions are to the built-in list, not to what the user added.
+      const isAllowed = isFile && ALLOWED_NAMES.includes(segment.toLowerCase());
+      const rule = [...(isAllowed ? [] : this.builtIn), ...this.added].find(
         (item) => !(isFile && item.directoryOnly) && item.expression.test(segment),
       );
       if (rule) return rule.pattern;
@@ -71,9 +98,11 @@ export class DenyList {
       });
     const escape = (pattern: string): string =>
       pattern.replace(/[[\]]/g, '\\$&').replace(/^[#!]/, '\\$&');
+    const line = (pattern: string): string => anyCase(escape(pattern));
     return [
-      ...this.patterns.map((pattern) => anyCase(escape(pattern))),
+      ...FORBIDDEN_PATTERNS.map(line),
       ...ALLOWED_NAMES.map((name) => `!${anyCase(name)}`),
+      ...this.additions.map(line),
     ];
   }
 }

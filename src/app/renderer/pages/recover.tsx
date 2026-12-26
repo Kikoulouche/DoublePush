@@ -81,7 +81,7 @@ function Source({
     );
   return (
     <div className="space-y-5">
-      <div className="space-y-4 rounded-[12px] border border-line p-5">
+      <div className="space-y-4 rounded-card border border-line p-5">
         <h2 className="flex items-center gap-2">
           <Icon name="lock" className="text-private" />
           {t('recover.from')}
