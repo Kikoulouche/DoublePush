@@ -41,7 +41,7 @@ function useSetupEnd(): void {
   );
 }
 
-const toChoice = (value: PublicState): PublicChoice =>
+export const toChoice = (value: PublicState): PublicChoice =>
   value.kind === 'none' || value.kind === 'remote'
     ? { kind: value.kind }
     : {
@@ -50,8 +50,10 @@ const toChoice = (value: PublicState): PublicChoice =>
         account: value.kind === 'account' ? value.account : null,
       };
 
-const preferred = (accounts: readonly AccountView[], kind: AccountView['kind']): string | null =>
-  (accounts.find((account) => account.kind === kind) ?? accounts[0])?.id ?? null;
+export const preferred = (
+  accounts: readonly AccountView[],
+  kind: AccountView['kind'],
+): string | null => (accounts.find((account) => account.kind === kind) ?? accounts[0])?.id ?? null;
 
 function firstPublic(
   analysis: AnalysisView,

@@ -7,6 +7,9 @@ import type { PrivateFile } from '../../core/projects/privateFiles';
 import type { Plan } from '../../core/projects/setup';
 import type { Finding } from '../../core/security/findings';
 import type { Remedy } from '../../core/security/remedy';
+import { INSTALLER_IDS, type Installer } from '../../core/projects/dependencies';
+import type { Trap } from '../../core/projects/portability';
+import type { Conflict, ReceiveNotice, ReceiveStep, SideNews } from '../../core/sync/receive';
 import type { PreviewFile, SendStep, SideStatus } from '../../core/sync/send';
 
 /** Everything the interface may ask of the main process. Nothing else crosses the border. */
@@ -67,6 +70,16 @@ export type Choices = z.infer<typeof setupChoices>;
 const token = z.string().min(1).max(4000);
 const fingerprint = z.string().regex(/^[0-9a-f]{64}$/);
 
+const pick = z.enum(['mine', 'theirs']);
+const decision = z.discriminatedUnion('choice', [
+  z.strictObject({ choice: pick }),
+  /** What the user saved in the editor. */
+  z.strictObject({ choice: z.literal('edited') }),
+  z.strictObject({ choice: z.literal('keys'), keys: z.record(z.string().max(500), pick) }),
+]);
+export type Decision = z.infer<typeof decision>;
+const conflict = z.strictObject({ id, conflict: fingerprint });
+
 export const inputs = {
   'app.start': nothing,
   'app.settings': settingsSchema.omit({ version: true }).partial(),
@@ -98,6 +111,24 @@ export const inputs = {
   'setup.add': setupChoices,
   'setup.cancel': nothing,
 
+  /** Brings a private repository here, and tells what it holds. */
+  'recover.download': z.strictObject({
+    url: line(500),
+    account: id.nullable(),
+    allowInsecure: z.boolean(),
+  }),
+  /** Opens the folder selector of the system: where the project will be created. */
+  'recover.choose': nothing,
+  'recover.place': z.strictObject({
+    name: line(100),
+    folder: line(200),
+    /** remote: the address written in the project itself, once the user has read it. */
+    public: publicChoice,
+    confirmed: z.boolean(),
+    confirmDiverged: z.boolean(),
+  }),
+  'recover.cancel': nothing,
+
   'projects.list': nothing,
   'project.summary': byId,
   /** Asks the servers whether they are ahead. */
@@ -105,6 +136,16 @@ export const inputs = {
   'project.open': byId,
   'project.send': z.strictObject({ id, message: z.string().max(20_000) }),
   'project.retry': byId,
+  /** Joins what the other machines sent. Conflicts are decided by calling it again. */
+  'project.receive': z.strictObject({ id, decisions: z.record(fingerprint, decision) }),
+  'project.leaveConflicts': byId,
+  /** Contents, only when the user asks to see them. */
+  'project.conflictTexts': conflict,
+  'project.conflictKey': conflict.extend({ key: z.string().max(500) }),
+  'project.conflictEditor': conflict,
+  'project.lineEndings': byId,
+  'project.installers': byId,
+  'project.install': z.strictObject({ id, installer: z.enum(INSTALLER_IDS) }),
   'project.cancel': byId,
   'project.remedy': z.strictObject({
     id,
@@ -239,6 +280,9 @@ export interface ProjectDetails extends ProjectSummary {
   findings: FindingView[];
   checkFailure: Failure | null;
   skipped: Skipped[];
+  traps: Trap[];
+  /** Files both sides changed, that wait for a decision. */
+  conflicts: Conflict[];
   /** A side whose last send failed can be tried again. */
   canRetry: boolean;
   hookRepaired: boolean;
@@ -250,6 +294,40 @@ export interface ProjectDetails extends ProjectSummary {
   /** What must be dealt with before the public side opens. */
   exposedFindings: Finding[];
   accepted: { fingerprint: string; rule: string; at: string }[];
+}
+
+export interface ReceiveOutcome {
+  /** To be decided. While there is one, nothing moved in the folder. */
+  conflicts: Conflict[];
+  /** null while there are conflicts. */
+  received: {
+    private: Omit<SideNews, 'error'> & { failure: Failure | null };
+    public: Omit<SideNews, 'error'> & { failure: Failure | null };
+    changed: number;
+    notices: ReceiveNotice[];
+    /** Files that were in the way, and the folder that keeps them. */
+    aside: string[];
+    asideFolder: string | null;
+    impossible: string[];
+    exposed: boolean;
+  } | null;
+  commands: string[];
+}
+
+/** null: this side does not have it, or it is not a text. */
+export interface Versions {
+  mine: string | null;
+  theirs: string | null;
+}
+
+export interface RecoveryView {
+  /** Suggested by the project itself, or taken from its address. */
+  name: string;
+  branch: string;
+  files: number;
+  publicUrl: string | null;
+  invalidProjectFile: boolean;
+  impossible: string[];
 }
 
 export interface SideOutcome {
@@ -272,6 +350,9 @@ export interface JournalEntry {
   action:
     | 'send'
     | 'retry'
+    | 'receive'
+    | 'recover-project'
+    | 'install'
     | 'add-project'
     | 'connect-public'
     | 'update-project'
@@ -283,7 +364,8 @@ export interface JournalEntry {
     | 'remove-account'
     | 'create-repository';
   project: string | null;
-  outcome: 'ok' | 'partial' | 'failed' | 'cancelled';
+  /** waiting: conflicts must be decided. */
+  outcome: 'ok' | 'partial' | 'failed' | 'cancelled' | 'waiting';
   private: SideStatus | null;
   public: SideStatus | null;
   failure: Failure | null;
@@ -308,12 +390,24 @@ export interface Outputs {
   'setup.plan': Plan;
   'setup.add': { id: string };
   'setup.cancel': null;
+  'recover.download': RecoveryView;
+  'recover.choose': string | null;
+  'recover.place': { id: string };
+  'recover.cancel': null;
   'projects.list': ProjectSummary[];
   'project.summary': ProjectSummary;
   'project.check': ProjectSummary;
   'project.open': ProjectDetails;
   'project.send': SendOutcome;
   'project.retry': SendOutcome;
+  'project.receive': ReceiveOutcome;
+  'project.leaveConflicts': null;
+  'project.conflictTexts': Versions;
+  'project.conflictKey': Versions;
+  'project.conflictEditor': null;
+  'project.lineEndings': ProjectDetails;
+  'project.installers': Installer[];
+  'project.install': null;
   'project.cancel': null;
   'project.remedy': ProjectDetails;
   'project.revoke': ProjectDetails;
@@ -332,10 +426,10 @@ export interface Outputs {
 
 export type Answer<M extends Method> = { ok: Outputs[M] } | { failure: Failure };
 
-/** Progress of a send. */
+/** Progress of a send, or of a reception. */
 export interface StepEvent {
   id: string;
-  step: SendStep;
+  step: SendStep | ReceiveStep;
 }
 
 /** What the preload script gives to the page. */

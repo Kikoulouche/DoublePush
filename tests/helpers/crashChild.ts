@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 
 /**
- * Adds a project, or sends one, in a process that kills itself, without any warning, right before its n-th
+ * Adds, sends, receives or recovers a project, in a process that kills itself, without any warning, right before its n-th
  * action on the disk or on Git. Arguments: phase to count from, n, then the options as JSON.
  */
 const [from = '', count = '0', json = '{}'] = process.argv.slice(2);
@@ -38,20 +38,34 @@ const { analyzeProject } = await import('../../src/core/projects/analyze');
 const { openProject } = await import('../../src/core/projects/project');
 const { addProject } = await import('../../src/core/projects/setup');
 const { sendAll } = await import('../../src/core/sync/send');
+const { receiveAll } = await import('../../src/core/sync/receive');
+const { downloadProject, placeProject } = await import('../../src/core/projects/recover');
 const { plainServers } = await import('./plainServers');
 const { DenyList } = await import('../../src/core/security/denylist');
 
-const { folder, dataDirectory, runner, choices, send } = JSON.parse(json) as {
+const { folder, dataDirectory, runner, choices, send, receive, recover } = JSON.parse(json) as {
   folder: string;
   dataDirectory: string;
   runner: { command: string; args: string[] };
   choices: Parameters<typeof addProject>[1];
   /** Identifier of a project to send, instead of adding one. */
   send?: string;
+  receive?: string;
+  recover?: { privateUrl: string; choices: Parameters<typeof placeProject>[1] };
 };
 const deny = new DenyList();
 const context = { dataDirectory, deny, runner };
-if (send === undefined) {
+if (recover !== undefined) {
+  journals = 2;
+  const { privateUrl } = recover;
+  const { id } = await downloadProject({ privateUrl, allowInsecure: true }, context);
+  await placeProject(id, recover.choices, context);
+} else if (receive !== undefined) {
+  const project = await openProject(receive, context);
+  journals = 2;
+  const messages = { local: 'Local work', merge: 'Join' };
+  await receiveAll(project, plainServers, { messages });
+} else if (send === undefined) {
   const analysis = await analyzeProject({ folder, dataDirectory, deny });
   await addProject(analysis, choices, context);
 } else {

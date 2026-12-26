@@ -20,7 +20,7 @@ async function ready(): Promise<{ folder: Folder; id: string }> {
 export async function crashSending(from: number): Promise<void> {
   const first = await ready();
   const script = await bundleChild(first.folder.directory);
-  const total = (await runChild(script, first.folder, 'applying', 0, first.id)) ?? 0;
+  const total = (await runChild(script, first.folder, 'applying', 0, { send: first.id })) ?? 0;
   expect(total).toBeGreaterThan(20);
 
   const points = Array.from(
@@ -35,7 +35,7 @@ export async function crashSending(from: number): Promise<void> {
           Object.entries(await folder.snapshot()).filter(([name]) => !name.startsWith('.git')),
         );
       const before = await files();
-      expect(await runChild(script, folder, 'applying', n, id)).toBeUndefined();
+      expect(await runChild(script, folder, 'applying', n, { send: id })).toBeUndefined();
 
       // Restart, and send again.
       const project = await openProject(id, folder.context);

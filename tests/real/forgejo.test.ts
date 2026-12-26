@@ -1,8 +1,11 @@
+import { readFile, writeFile } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
 import { MemorySecretStore } from '../../src/core/credentials/secretStore';
 import { openProject } from '../../src/core/projects/project';
+import { downloadProject, placeProject } from '../../src/core/projects/recover';
 import { addProject } from '../../src/core/projects/setup';
 import { retrySend, sendAll, type Servers } from '../../src/core/sync/send';
+import { receiveAll } from '../../src/core/sync/receive';
 import { Accounts } from '../../src/services/accounts';
 import { createFolder } from '../helpers/folder';
 import { okGit } from '../helpers/sandbox';
@@ -92,6 +95,48 @@ describe('a real Forgejo', () => {
     await setVisibility(home.name, true);
     expect((await retrySend(project, servers())).private.status).toBe('sent');
     await eventually('NEW_SECRET');
+
+    // Another computer gets the project back, works on it, and the first one receives that work.
+    const context = { ...folder.context, dataDirectory: `${folder.directory}/data elsewhere` };
+    const access = await accounts.publicAccess(account.id, home.url, credentialHelper);
+    const { id, suggested } = await downloadProject(
+      { privateUrl: home.url, allowInsecure: true, access },
+      context,
+    );
+    expect(suggested?.name).toBe('Shop');
+    const { record: copy } = await placeProject(
+      id,
+      {
+        name: 'Shop',
+        parent: folder.directory,
+        folder: 'elsewhere',
+        publicUrl: site.url,
+        privateAccount: account.id,
+        publicAccount: account.id,
+        language: 'en',
+      },
+      {
+        ...context,
+        publicAccess: await accounts.publicAccess(account.id, site.url, credentialHelper),
+      },
+    );
+    const other = await openProject(copy.id, context);
+    const otherServers = accounts.serversFor(copy, site.url, credentialHelper);
+    await writeFile(`${copy.root}/.env`, 'NEW_SECRET=not-for-everyone\nELSEWHERE=1\n');
+    await writeFile(`${copy.root}/src/app.js`, 'third');
+    expect(await sendAll(other, otherServers, { message: 'Third' })).toMatchObject({
+      private: { status: 'sent' },
+      public: { status: 'sent' },
+    });
+    const messages = { local: 'Local', merge: 'Join' };
+    const { result } = await receiveAll(project, servers(), { messages });
+    expect(result).toMatchObject({
+      status: 'done',
+      private: { status: 'received' },
+      public: { status: 'received' },
+    });
+    expect(await readFile(`${folder.project}/.env`, 'utf8')).toContain('ELSEWHERE=1');
+    expect(await readFile(`${folder.project}/src/app.js`, 'utf8')).toBe('third');
   });
 
   it('refuses a wrong token, and says which right is missing', async () => {

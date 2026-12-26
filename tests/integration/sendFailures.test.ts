@@ -85,7 +85,7 @@ describe('one server out of two', () => {
       await okGit(clone, 'commit', '-q', '--allow-empty', '-m', 'Elsewhere');
       await okGit(clone, 'push', '-q', 'origin', 'main');
     }
-    expect(await checkServers(world.project, world.servers())).toEqual({
+    expect(await checkServers(world.project, world.servers())).toMatchObject({
       private: { relation: 'behind' },
       public: { relation: 'behind' },
     });

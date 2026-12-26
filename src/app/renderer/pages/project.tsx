@@ -7,15 +7,18 @@ import { HistoryTab } from './history';
 import { PrivateFilesTab } from './privateFiles';
 import { ProjectSettingsTab, Removal } from './projectSettings';
 import { SideStatus } from './projects';
+import { Installers } from './receive';
 
 export function ProjectPage({
   id,
   name,
   tab: first,
+  recovered,
 }: {
   id: string;
   name: string;
   tab: Tab;
+  recovered: boolean;
 }): ReactNode {
   const { t, go } = useApp();
   const { data, failure, loading, reload, replace } = useLoad(() => call('project.open', { id }));
@@ -86,6 +89,7 @@ export function ProjectPage({
               <p>{t('project.hookRepaired')}</p>
             </Banner>
           )}
+          {recovered && <Installers id={id} />}
           <Tabs
             label={t('project.tabs')}
             current={tab}

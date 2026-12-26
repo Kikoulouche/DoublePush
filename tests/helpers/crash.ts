@@ -28,14 +28,14 @@ export function runChild(
   folder: Folder,
   from: string,
   n: number,
-  send?: string,
+  operation: { send?: string; receive?: string; recover?: unknown } = {},
 ): Promise<number | undefined> {
   const options = {
     folder: folder.project,
     dataDirectory: folder.context.dataDirectory,
     runner: folder.context.runner,
     choices: folder.choices,
-    ...(send === undefined ? {} : { send }),
+    ...operation,
   };
   const args = [script, from, String(n), JSON.stringify(options)];
   return new Promise((resolve, reject) => {

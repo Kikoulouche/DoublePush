@@ -1,34 +1,6 @@
-import AxeBuilder from '@axe-core/playwright';
-import type { Page } from 'playwright-core';
 import { expect, it } from 'vitest';
-import { addShop, connectAccounts, launchApp, sendAs } from '../helpers/app';
+import { addShop, check, connectAccounts, launchApp, sendAs } from '../helpers/app';
 import { FAKE } from '../helpers/secrets';
-
-/** Nothing wrong for the accessibility rules, and nothing that overflows. */
-async function check(page: Page, name: string): Promise<void> {
-  const { violations } = await new AxeBuilder({ page })
-    .setLegacyMode()
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
-    .analyze();
-  const found = violations.map(({ id, nodes }) => `${id}: ${nodes[0]?.html ?? ''}`);
-  expect(found, name).toEqual([]);
-  const overflow = await page.evaluate(() => {
-    interface Box {
-      scrollWidth: number;
-      clientWidth: number;
-      scrollHeight: number;
-      clientHeight: number;
-    }
-    const { document } = globalThis as unknown as {
-      document: { querySelector: (name: string) => Box | null };
-    };
-    const [main, whole] = [document.querySelector('main'), document.querySelector('html')];
-    if (!main || !whole) throw new Error('No page.');
-    // The content scrolls in its place: a second scrollbar would appear around the window.
-    return Math.max(main.scrollWidth - main.clientWidth, whole.scrollHeight - whole.clientHeight);
-  });
-  expect(overflow, `${name}: overflow`).toBeLessThanOrEqual(0);
-}
 
 it.each([
   ['petrole', 'normal'],

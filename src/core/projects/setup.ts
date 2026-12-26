@@ -492,20 +492,27 @@ class Setup {
   /** Reads the public history again, from what will really be used. */
   private async exposedIn(source: PublicRepo): Promise<Finding[]> {
     if (!this.decision.replaceGit) return this.analysis.exposedFindings;
-    const guard = await PublicGuard.create({
+    return exposedInHistory({
       repo: source,
       deny: this.context.deny,
       allowances: this.analysis.allowances,
       envRoot: this.root,
       signal: this.context.signal,
     });
-    const { stdout } = await source.git(['for-each-ref', '--format=%(objectname)']);
-    const tips = stdout.toString('utf8').split('\n');
-    const refs = tips.filter((oid) => oid !== '').map((oid) => ({ oid, name: 'history' }));
-    return (await guard.checkOutgoing(refs, [])).blocking.filter(
-      (finding) => finding.barrier !== 'tracked-but-ignored',
-    );
   }
+}
+
+/** Private content anywhere in the history of a repository that comes from the public server. */
+export async function exposedInHistory(
+  options: Parameters<typeof PublicGuard.create>[0],
+): Promise<Finding[]> {
+  const guard = await PublicGuard.create(options);
+  const { stdout } = await options.repo.git(['for-each-ref', '--format=%(objectname)']);
+  const tips = stdout.toString('utf8').split('\n');
+  const refs = tips.filter((oid) => oid !== '').map((oid) => ({ oid, name: 'history' }));
+  return (await guard.checkOutgoing(refs, [])).blocking.filter(
+    (finding) => finding.barrier !== 'tracked-but-ignored',
+  );
 }
 
 async function cleanWorkspace(root: string, id: string): Promise<void> {

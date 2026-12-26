@@ -6,7 +6,7 @@ Chaque choix non imposé par le cahier des charges est noté ici, avec sa raison
 
 - **Code et commits en anglais**, interface en français et en anglais : plus simple pour les contributeurs.
 - **Réglages en JSON**, écrits de façon atomique et validés par zod, plutôt que SQLite : aucun module natif à compiler. Un fichier abîmé est une erreur, jamais un retour silencieux aux valeurs par défaut.
-- **`src/core/git/run.ts` est le seul fichier du cœur qui lance un programme**, sans shell. Il refuse `push --force`, `--mirror`, `--delete`, `--no-verify`, `reset --hard`, `clean` et `rm` sans `--cached`. ESLint interdit `child_process` et `electron` ailleurs dans le cœur.
+- **`src/core/git/run.ts` est le seul fichier du cœur qui lance Git**, sans shell. L'installation des dépendances passe par `src/platform/programs.ts`, sans shell non plus. Il refuse `push --force`, `--mirror`, `--delete`, `--no-verify`, `reset --hard`, `clean` et `rm` sans `--cached`. ESLint interdit `child_process` et `electron` ailleurs dans le cœur.
 - **Les variables `GIT_*` héritées sont retirées**, sauf celles de configuration, SSH et certificats : un hook transmet `GIT_DIR`, qui dirigerait nos commandes vers un autre dépôt.
 
 ## Dépôt public
@@ -30,7 +30,7 @@ Chaque choix non imposé par le cahier des charges est noté ici, avec sa raison
 
 - **Fichiers privés gardés à l'octet près** (`-text`). Les fichiers publics suivent les mêmes règles de fins de ligne que `.git`.
 - **Git LFS et les autres filtres sont désactivés de ce côté** : un pointeur n'est pas une sauvegarde.
-- **Un fichier qui devient exclu n'est plus suivi**, mais reste sur le disque et dans l'historique. La phase 5 devra éviter qu'une autre machine le supprime en récupérant.
+- **Un fichier qui devient exclu n'est plus suivi**, mais reste sur le disque et dans l'historique. Une autre machine qui récupère le laisse aussi sur son disque.
 - **Un hook y refuse aussi toute autre adresse**, même pour un `git push` tapé à la main.
 - **Les redirections HTTP sont refusées** : elles mèneraient à un dépôt dont la visibilité n'a pas été vérifiée.
 - **Commits non signés de ce côté**, pour ne pas demander deux fois une phrase secrète.
@@ -55,6 +55,24 @@ Chaque choix non imposé par le cahier des charges est noté ici, avec sa raison
 - **« Réessayer » ne fait que pousser** ce qui a échoué, même après un redémarrage. Il ne crée aucun commit.
 - **Seuls les côtés en échec sont mémorisés**, pas les fichiers bloqués ni les messages.
 - **Verrou `index.lock` laissé par une coupure** : supprimé dans le dépôt complet si aucun Git n'y travaille. Hors Linux, il doit avoir plus de dix minutes. Celui de `.git` n'est jamais supprimé, car il peut appartenir à l'éditeur.
+
+## Plusieurs machines
+
+- **La fusion se fait sans toucher au dossier** (`git merge-tree`). Les fichiers ne bougent qu'une fois tous les conflits décidés. Un conflit laissé de côté ne bloque donc rien, et il est retrouvé à l'identique plus tard.
+- **Le travail local est enregistré dans le dépôt complet avant tout**, même si la suite échoue.
+- **Un fichier qui n'est dans aucun commit n'est jamais écrasé** : il est déplacé dans les sauvegardes de DoublePush, et l'interface dit où.
+- **Coupure en pleine mise à jour** : chaque fichier est remplacé en une seule étape, et le reste est terminé à l'ouverture suivante.
+- **`.git` avance jusqu'au dernier commit du serveur public**, et pas seulement jusqu'à `Commit-Public`, qui peut être ancien. Les commits publics absents du côté privé (faits sur le site, par exemple) sont d'abord fusionnés dans les fichiers : sans cela, l'envoi suivant les annulerait.
+- **Des commits publics locaux non envoyés sont gardés**, par un commit de fusion.
+- **Historique public réécrit sur le serveur** : on suit le serveur, sans renvoyer ce qui en a été retiré. L'ancien état reste sous `refs/doublepush/`.
+- **Secret reçu avec l'historique public** : le côté public se ferme, comme à l'ajout d'un projet.
+- **`.env` comparé clé par clé** : une clé changée d'un seul côté est reprise sans question. Un fichier avec une clé en double est traité comme un fichier ordinaire.
+- **L'éditeur ouvre une copie en `.txt`** : ouvrir `script.bat` ou `app.js` pourrait les lancer sous Windows.
+- **De `.doublepush.json`, seuls le nom et les exclusions s'appliquent** en récupérant. L'adresse publique n'est qu'une proposition à confirmer.
+- **Un projet récupéré est préparé dans un dossier voisin**, qui prend son nom définitif en une étape : il est complet, ou absent.
+- **Noms impossibles sous Windows** : laissés dans les dépôts et marqués pour ne pas passer pour supprimés. Les noms équivalents à `.git` sont refusés sur tous les systèmes.
+- **Dépendances** : la commande vient d'une liste fixe, jamais du projet, et ne part qu'après accord. Sous Windows, les outils qui n'existent qu'en `.cmd` (pnpm, yarn) ne sont pas proposés, car il faudrait un shell.
+- **`.gitattributes` proposé** : seulement `.env*` et `*.sh` en fins de ligne Linux. `* text=auto` créerait de fausses modifications dans un projet existant.
 
 ## Comptes et jetons
 
@@ -94,8 +112,5 @@ Chaque choix non imposé par le cahier des charges est noté ici, avec sa raison
 
 - Ajouter plus tard un côté public à un projet « privé seulement » est testé, mais pas avec une coupure à chaque étape comme l'ajout d'un projet.
 - GitHub est testé avec un faux serveur, à partir de sa documentation. Forgejo l'est avec un vrai serveur temporaire.
-
-## À faire en phase 5
-
-- Un commit public fait ailleurs, sans aucun fichier nouveau côté privé, ne crée pas de commit complet, pour éviter les commits vides. La ligne `Commit-Public` est alors ancienne : la récupération devra avancer jusqu'au commit public qui correspond aux fichiers.
-- Vérifier l'historique public reçu quand l'adresse vient d'être ajoutée et que le serveur est en avance.
+- Le cycle entre Windows et Linux est testé sous Linux, avec les réglages de Git pour Windows. Il reste à confirmer sur un vrai Windows.
+- Les choix faits dans un conflit sont oubliés si l'application se ferme avant la fin. Les conflits, eux, sont retrouvés.

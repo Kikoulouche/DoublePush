@@ -35,7 +35,12 @@ export type ErrorCode =
   | 'certificate-refused'
   | 'server-error'
   | 'identity-missing'
-  | 'folder-missing';
+  | 'folder-missing'
+  | 'folder-not-empty'
+  | 'unsafe-content'
+  | 'conflict-unresolved'
+  | 'nothing-to-recover'
+  | 'command-failed';
 
 /** An error the interface can translate: the code is stable, the message is for developers. */
 export class DoublePushError extends Error {

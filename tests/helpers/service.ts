@@ -53,6 +53,10 @@ export async function createService(
       opened.push(target);
       return Promise.resolve();
     },
+    openText: (target) => {
+      opened.push(target);
+      return Promise.resolve();
+    },
     openLink: (target) => {
       opened.push(target);
       return Promise.resolve();

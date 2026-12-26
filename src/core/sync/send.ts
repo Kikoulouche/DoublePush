@@ -5,9 +5,10 @@ import { withCredentials, type Credentials } from '../credentials/server';
 import type { GitAuth } from '../credentials/auth';
 import { DoublePushError, type ErrorCode } from '../errors';
 import { REMOTE, type Identity, type Skipped } from '../git/completeRepo';
-import { ZERO_OID, type RunGit } from '../git/objects';
+import { isOid, ZERO_OID, type RunGit } from '../git/objects';
 import { compare, listServer, overNetwork, type Relation } from '../git/remote';
 import { redactUrls } from '../redact';
+import { findTraps, type Trap } from '../projects/portability';
 import type { Project } from '../projects/project';
 import { assertCompleteDestination } from '../security/destination';
 import type { Finding } from '../security/findings';
@@ -15,6 +16,7 @@ import type { HookRunner } from '../security/hookScript';
 import type { VisibilityCheck } from '../security/visibility';
 import { isMissing, readJson, writeJson } from '../storage/files';
 import { withLock } from '../storage/lock';
+import { resumeReceive } from './apply';
 import { NO_REDIRECTION, publicPushUrl, pushComplete, pushPublic } from './push';
 import { recordComplete, recordPublic } from './record';
 
@@ -68,7 +70,7 @@ export interface SendOptions {
   onStep?: (step: SendStep) => void;
 }
 
-const failure = (error: unknown): SideResult => {
+export const failure = (error: unknown): SideResult => {
   if (error instanceof DoublePushError)
     return {
       status: error.code === 'not-fast-forward' ? 'behind' : 'failed',
@@ -80,7 +82,8 @@ const failure = (error: unknown): SideResult => {
 
 // --- What the servers have --------------------------------------------------------------------
 
-export type SideState = { relation: Relation } | { error: NonNullable<SideResult['error']> };
+export type SideState =
+  { relation: Relation; tip: string | undefined } | { error: NonNullable<SideResult['error']> };
 
 /** Fetches the branch, unless this machine already has its last commit. Local files stay as is. */
 async function receive(options: {
@@ -116,7 +119,8 @@ async function receive(options: {
         { auth, signal },
       );
   }
-  return { relation: await compare(git, local, tip) };
+  const known = tip === undefined || ZERO_OID.test(tip) ? undefined : tip;
+  return { relation: await compare(git, local, known), tip: known };
 }
 
 const stateOf = async (work: Promise<SideState>): Promise<SideState> => {
@@ -179,7 +183,7 @@ const accessTo =
   };
 
 /** Asks both servers at the same time whether they are ahead. */
-async function contact(
+export async function contact(
   project: Project,
   servers: Servers,
   sides: readonly Side[],
@@ -208,6 +212,17 @@ export const checkServers = (
   signal?: AbortSignal,
 ): Promise<Partial<Record<Side, SideState>>> =>
   withLock(project.store.lock, () => contact(project, servers, ['private', 'public'], signal));
+
+// --- What was published ------------------------------------------------------------------------
+
+const publishedSchema = z.strictObject({ version: z.literal(1), oid: z.string().refine(isOid) });
+
+/** The last commit that this machine and the public server had in common. */
+export const lastPublished = async (project: Project): Promise<string | undefined> =>
+  (await readJson(project.store.published, publishedSchema))?.oid;
+
+export const rememberPublished = (project: Pick<Project, 'store'>, oid: string): Promise<void> =>
+  writeJson(project.store.published, { version: 1, oid });
 
 // --- Last result ------------------------------------------------------------------------------
 
@@ -297,7 +312,11 @@ async function pushSides(
         auth,
         signal,
       });
-      return status === 'blocked' ? { status, findings: check?.blocking } : { status };
+      if (status === 'blocked') return { status, findings: check?.blocking };
+      const head = await project.repo.head();
+      if (head !== undefined && status !== 'nothing-to-send')
+        await rememberPublished(project, head);
+      return { status };
     }),
   );
   await remember(
@@ -332,6 +351,7 @@ export async function sendAll(
   );
 
   return withLock(store.lock, async () => {
+    await resumeReceive(project);
     await repo.assertReady();
     await cleanIndexBackups(project);
     onStep?.('contacting');
@@ -417,6 +437,8 @@ export interface Preview {
   /** The check could not run: the public side will be blocked. */
   checkError: SideResult['error'];
   skipped: Skipped[];
+  /** What another system may not accept. */
+  traps: Trap[];
 }
 
 const sizeOf = async (file: string): Promise<number> => {
@@ -450,6 +472,11 @@ export async function previewSend(project: Project, message = ''): Promise<Previ
     findings: [],
     checkError: undefined,
     skipped,
+    traps: await findTraps(
+      repo.root,
+      changes.filter(({ kind }) => kind !== 'deleted').map((change) => change.path),
+      await complete.trackedPaths(),
+    ),
   };
   if (record.publicRemote === null) return preview;
 

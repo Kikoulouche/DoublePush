@@ -9,6 +9,7 @@ import { AddProject, ConnectPublic } from './pages/add';
 import { JournalPage } from './pages/journal';
 import { ProjectPage } from './pages/project';
 import { ProjectsPage } from './pages/projects';
+import { RecoverProject } from './pages/recover';
 import { SettingsPage } from './pages/settings';
 import { Welcome } from './pages/welcome';
 import { Icon, type IconName } from './ui';
@@ -143,7 +144,7 @@ function Shell({
       route: { page: 'projects' },
       icon: 'projects',
       label: t('nav.projects'),
-      pages: ['projects', 'add', 'project', 'connect'],
+      pages: ['projects', 'add', 'recover', 'project', 'connect'],
     },
     { route: { page: 'journal' }, icon: 'journal', label: t('nav.journal'), pages: ['journal'] },
     {
@@ -214,8 +215,18 @@ function Page({ route }: { route: Route }): ReactNode {
       return <ProjectsPage />;
     case 'add':
       return <AddProject />;
+    case 'recover':
+      return <RecoverProject />;
     case 'project':
-      return <ProjectPage key={route.id} id={route.id} name={route.name} tab={route.tab} />;
+      return (
+        <ProjectPage
+          key={route.id}
+          id={route.id}
+          name={route.name}
+          tab={route.tab}
+          recovered={route.recovered ?? false}
+        />
+      );
     case 'connect':
       return <ConnectPublic key={route.id} id={route.id} name={route.name} />;
     case 'journal':

@@ -8,7 +8,15 @@ export type Tab = 'changes' | 'private' | 'history' | 'settings';
 export type Route =
   | { page: 'projects' }
   | { page: 'add' }
-  | { page: 'project'; id: string; name: string; tab: Tab }
+  | { page: 'recover' }
+  | {
+      page: 'project';
+      id: string;
+      name: string;
+      tab: Tab;
+      /** Just recovered: its dependencies are not installed. */
+      recovered?: boolean;
+    }
   | { page: 'connect'; id: string; name: string }
   | { page: 'journal' }
   | { page: 'settings' };

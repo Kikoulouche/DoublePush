@@ -14,6 +14,14 @@ export interface ProjectStore {
   /** The setup under way. Its presence at startup means it was interrupted. */
   journal: string;
   backups: string;
+  /** Files being replaced by those of another machine. Its presence means it was interrupted. */
+  receive: string;
+  /** A project being recovered from its private server. */
+  recovery: string;
+  /** Copies of the files in conflict, for the editor. */
+  conflicts: string;
+  /** The last public commit both this machine and the server had. */
+  published: string;
 }
 
 export function projectStore(dataDirectory: string, id: string): ProjectStore {
@@ -31,5 +39,9 @@ export function projectStore(dataDirectory: string, id: string): ProjectStore {
     record: path.join(directory, 'project.json'),
     journal: path.join(directory, 'setup.json'),
     backups: path.join(dataDirectory, 'sauvegardes', id),
+    receive: path.join(directory, 'receive.json'),
+    recovery: path.join(directory, 'recovery.json'),
+    conflicts: path.join(directory, 'conflits'),
+    published: path.join(directory, 'published.json'),
   };
 }

@@ -1,9 +1,10 @@
+import AxeBuilder from '@axe-core/playwright';
 import { createRequire } from 'node:module';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron, type ElectronApplication, type Page } from 'playwright-core';
-import { onTestFinished } from 'vitest';
+import { expect, onTestFinished } from 'vitest';
 import type { Bridge } from '../../src/app/shared/contract';
 import { startForge, type Forge } from './forge';
 import { createFolder, type Folder } from './folder';
@@ -150,4 +151,30 @@ export async function addShop(test: TestApp): Promise<void> {
 export async function sendAs(test: TestApp, message: string): Promise<void> {
   await test.page.getByLabel('Describe what changed').fill(message);
   await test.page.getByRole('button', { name: 'Send everything' }).click();
+}
+
+/** Nothing wrong for the accessibility rules, and nothing that overflows. */
+export async function check(page: Page, name: string): Promise<void> {
+  const { violations } = await new AxeBuilder({ page })
+    .setLegacyMode()
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
+    .analyze();
+  const found = violations.map(({ id, nodes }) => `${id}: ${nodes[0]?.html ?? ''}`);
+  expect(found, name).toEqual([]);
+  const overflow = await page.evaluate(() => {
+    interface Box {
+      scrollWidth: number;
+      clientWidth: number;
+      scrollHeight: number;
+      clientHeight: number;
+    }
+    const { document } = globalThis as unknown as {
+      document: { querySelector: (name: string) => Box | null };
+    };
+    const [main, whole] = [document.querySelector('main'), document.querySelector('html')];
+    if (!main || !whole) throw new Error('No page.');
+    // The content scrolls in its place: a second scrollbar would appear around the window.
+    return Math.max(main.scrollWidth - main.clientWidth, whole.scrollHeight - whole.clientHeight);
+  });
+  expect(overflow, `${name}: overflow`).toBeLessThanOrEqual(0);
 }

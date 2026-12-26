@@ -2,6 +2,7 @@ import { cp, mkdir, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { withCredentials } from '../credentials/server';
 import { DoublePushError } from '../errors';
+import { LOAD_ANY_NAME } from '../git/merge';
 import type { RunGit } from '../git/objects';
 import { PublicRepo } from '../git/publicRepo';
 import { listServer, overNetwork } from '../git/remote';
@@ -11,7 +12,7 @@ import { readIfPresent, writeAtomic } from '../storage/files';
 import { writeExcludes } from '../security/protect';
 import type { DenyList } from '../security/denylist';
 
-const NO_HELPER = { command: '', args: [] };
+export const NO_HELPER = { command: '', args: [] };
 
 /** Personal settings that follow from the former .git to the new one. */
 const CARRIED =
@@ -96,6 +97,7 @@ export async function prepareFreshGit(options: {
       [
         `--git-dir=${path.join(workspace, '.git')}`,
         `--work-tree=${root}`,
+        ...LOAD_ANY_NAME,
         'reset',
         '--mixed',
         '--quiet',

@@ -125,15 +125,25 @@ export function ProjectsPage(): ReactNode {
 
   const titled = groups.some(({ name }) => name !== '');
   const add = (
-    <Button
-      look="main"
-      icon="plus"
-      onClick={() => {
-        go({ page: 'add' });
-      }}
-    >
-      {t('projects.add')}
-    </Button>
+    <div className="flex flex-wrap gap-3">
+      <Button
+        look="main"
+        icon="plus"
+        onClick={() => {
+          go({ page: 'add' });
+        }}
+      >
+        {t('projects.add')}
+      </Button>
+      <Button
+        icon="down"
+        onClick={() => {
+          go({ page: 'recover' });
+        }}
+      >
+        {t('recover.title')}
+      </Button>
+    </div>
   );
 
   return (

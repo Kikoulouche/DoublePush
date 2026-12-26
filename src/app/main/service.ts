@@ -1,14 +1,26 @@
+import { lstat, readFile } from 'node:fs/promises';
 import os from 'node:os';
+import path from 'node:path';
 import type { SecretStore } from '../../core/credentials/secretStore';
 import { DoublePushError } from '../../core/errors';
 import { DEFAULT_EXCLUSIONS, REMOTE, type Identity } from '../../core/git/completeRepo';
 import { assertGitVersion, commandLog, runGit } from '../../core/git/run';
+import type { FileConflict } from '../../core/git/merge';
 import { analyzeProject, type Analysis } from '../../core/projects/analyze';
-import { exists } from '../../core/projects/copy';
+import { exists, removeFolder } from '../../core/projects/copy';
+import { findInstallers, install } from '../../core/projects/dependencies';
 import { readHistory, sentTip, unsentCommits } from '../../core/projects/history';
+import { useLinuxLineEndings } from '../../core/projects/portability';
 import { listPrivateFiles } from '../../core/projects/privateFiles';
 import { openProject, type Project } from '../../core/projects/project';
 import { listProjects, type ProjectRecord } from '../../core/projects/record';
+import {
+  abandonRecovery,
+  downloadProject,
+  placeProject,
+  resumeRecoveries,
+  type Recovery,
+} from '../../core/projects/recover';
 import {
   acknowledgeExposure,
   addProject,
@@ -27,7 +39,19 @@ import type { Finding } from '../../core/security/findings';
 import type { HookRunner } from '../../core/security/hookScript';
 import { keepPrivate, remediesFor } from '../../core/security/remedy';
 import { projectStore } from '../../core/storage/projectStore';
+import { privateDirectory, writeAtomic } from '../../core/storage/files';
 import { publicPushUrl } from '../../core/sync/push';
+import {
+  finishInterrupted,
+  readEnvValues,
+  readMarked,
+  readVersions,
+  receiveAll,
+  type Conflict,
+  type ReceiveResult,
+  type Resolution,
+  type SideNews,
+} from '../../core/sync/receive';
 import {
   checkServers,
   lastSend,
@@ -47,6 +71,7 @@ import {
   type AnalysisView,
   type Answer,
   type Choices,
+  type Decision,
   type Failure,
   type FindingView,
   type Input,
@@ -56,12 +81,14 @@ import {
   type ProjectDetails,
   type ProjectSummary,
   type PublicChoice,
+  type ReceiveOutcome,
   type RepositoryView,
   type SendOutcome,
   type SideView,
   type StartInfo,
   type StepEvent,
 } from '../shared/contract';
+import { translate, type TextKey } from '../../i18n';
 import { Journal } from './journal';
 import { SettingsFile } from './settings';
 
@@ -71,6 +98,8 @@ export interface Desktop {
   /** Content of a small text file chosen by the user. */
   chooseCertificate(): Promise<string | undefined>;
   openFolder(folder: string): Promise<void>;
+  /** Opens a text file, in the program the user has for that. */
+  openText(file: string): Promise<void>;
   openLink(url: string): Promise<void>;
 }
 
@@ -98,6 +127,22 @@ interface Draft {
   projectId?: string;
 }
 
+interface Downloaded {
+  recovery: Recovery;
+  url: string;
+  account: string | null;
+  parent?: string;
+}
+
+/** Conflicts being decided. Nothing of it is on the disk: receiving again finds them back. */
+interface Undecided {
+  pending: FileConflict[];
+  conflicts: Conflict[];
+  resolutions: Map<string, Resolution>;
+}
+
+const MAXIMUM_EDITED = 4 * 1024 * 1024;
+
 type Remembered = Partial<Record<Side, SideView>>;
 
 /** Everything the interface can ask for, without depending on Electron. */
@@ -111,6 +156,8 @@ export class Service {
   private readonly seenTokens = new Set<string>();
 
   private draft: Draft | undefined;
+  private downloaded: Downloaded | undefined;
+  private readonly undecided = new Map<string, Undecided>();
   private setupControl: AbortController | undefined;
   private readonly sends = new Map<string, AbortController>();
   private readonly queues = new Map<string, Promise<unknown>>();
@@ -140,7 +187,14 @@ export class Service {
     this.accounts = options.accounts?.(watched) ?? new Accounts(configDirectory, watched);
     this.context = { dataDirectory, deny: new DenyList(), runner };
     // Before anything else: folders left half changed by a crash come back as they were.
-    this.restored = recoverSetups(dataDirectory);
+    this.restored = this.recoverAll();
+  }
+
+  private async recoverAll(): Promise<string[]> {
+    const { context } = this;
+    const restored = await recoverSetups(context.dataDirectory);
+    await resumeRecoveries(context);
+    return restored;
   }
 
   /** True while leaving would interrupt something. */
@@ -257,7 +311,15 @@ export class Service {
     // The hook speaks the language of the interface.
     if (record.language !== language)
       await updateProject(this.options.dataDirectory, id, { language });
+    const project = await openProject(id, this.context);
+    if (!(await exists(project.store.receive))) return project;
+    // The application stopped while files were being replaced: this comes before anything else.
+    await this.journaled('receive', record.name, () => finishInterrupted(project));
     return openProject(id, this.context);
+  }
+
+  private async text(key: TextKey): Promise<string> {
+    return translate(await this.language(), key);
   }
 
   private async language(): Promise<'fr' | 'en'> {
@@ -342,6 +404,8 @@ export class Service {
         ? { ...preview.checkError, message: this.clean(preview.checkError.message) }
         : null,
       skipped: preview.skipped,
+      traps: preview.traps,
+      conflicts: this.undecided.get(record.id)?.conflicts ?? [],
       canRetry: failed.length > 0,
       hookRepaired: project.hookRepaired,
       privateUrl: record.privateUrl,
@@ -478,6 +542,148 @@ export class Service {
     }
   }
 
+  // --- Receiving ----------------------------------------------------------------------------
+
+  /** Where the copy of a file in conflict is, for the editor. */
+  private editedFile(project: Project, conflict: FileConflict): string {
+    // Always a text file: opening "app.js" or "run.bat" could start it instead.
+    const name = `${path.posix.basename(conflict.path)}.txt`;
+    return path.join(project.store.conflicts, conflict.id.slice(0, 16), name);
+  }
+
+  private conflictOf(id: string, conflict: string): FileConflict {
+    const found = this.undecided.get(id)?.pending.find((item) => item.id === conflict);
+    if (!found) throw new DoublePushError('project-changed', 'This conflict changed.');
+    return found;
+  }
+
+  private async resolutionsOf(
+    project: Project,
+    decisions: Readonly<Record<string, Decision>>,
+  ): Promise<Map<string, Resolution>> {
+    const { id } = project.record;
+    // The private side is decided first, then the public one: earlier answers still count.
+    const resolutions = new Map(this.undecided.get(id)?.resolutions);
+    for (const [conflict, decision] of Object.entries(decisions))
+      if (decision.choice === 'edited') {
+        const file = this.editedFile(project, this.conflictOf(id, conflict));
+        if (!(await exists(file)))
+          throw new DoublePushError('conflict-unresolved', 'This file was not opened.');
+        if ((await lstat(file)).size > MAXIMUM_EDITED)
+          throw new DoublePushError('invalid-input', 'This file is too large.');
+        resolutions.set(conflict, { choice: 'edited', content: await readFile(file, 'utf8') });
+      } else resolutions.set(conflict, decision);
+    return resolutions;
+  }
+
+  private receiveOutcome(result: ReceiveResult, commands: readonly string[]): ReceiveOutcome {
+    const shown = commands.map((command) => this.clean(command));
+    if (result.status === 'conflicts')
+      return { conflicts: result.conflicts, received: null, commands: shown };
+    const side = ({
+      status,
+      error,
+    }: SideNews): { status: typeof status; failure: Failure | null } => ({
+      status,
+      failure: error ? { code: error.code, message: this.clean(error.message) } : null,
+    });
+    const { changed, notices, aside, asideFolder, impossible, exposed } = result;
+    return {
+      conflicts: [],
+      received: {
+        private: side(result.private),
+        public: side(result.public),
+        changed,
+        notices,
+        aside,
+        asideFolder,
+        impossible,
+        exposed: exposed.length > 0,
+      },
+      commands: shown,
+    };
+  }
+
+  private async receive(
+    id: string,
+    decisions: Readonly<Record<string, Decision>>,
+  ): Promise<ReceiveOutcome> {
+    if (this.sends.has(id)) throw new DoublePushError('locked', 'An operation is in progress.');
+    const control = new AbortController();
+    this.sends.set(id, control);
+    const { name } = await this.record(id);
+    const operation = async (commands: string[]): Promise<ReceiveOutcome> => {
+      const project = await this.open(id);
+      const resolutions = await this.resolutionsOf(project, decisions);
+      const { result, pending } = await receiveAll(project, await this.servers(project), {
+        resolutions,
+        messages: {
+          local: await this.text('receive.commit.local'),
+          merge: await this.text('receive.commit.merge'),
+        },
+        identity: await this.identity(project),
+        signal: control.signal,
+        onStep: (step) => {
+          this.options.onStep({ id, step });
+        },
+      });
+      if (result.status === 'conflicts')
+        this.undecided.set(id, { pending, conflicts: result.conflicts, resolutions });
+      else {
+        this.undecided.delete(id);
+        await removeFolder(project.store.conflicts);
+        const answers: Remembered = {};
+        for (const side of ['private', 'public'] as const)
+          if (result[side].status === 'failed') {
+            const { error } = result[side];
+            const failure = error ? { ...error, message: this.clean(error.message) } : null;
+            answers[side] = { state: 'offline', failure };
+          }
+        this.answers.set(id, answers);
+        this.exposed.delete(id);
+        // The protections follow what was received.
+        await this.open(id);
+      }
+      return this.receiveOutcome(result, commands);
+    };
+    try {
+      return await this.exclusive(id, () =>
+        this.journaled('receive', name, operation, ({ received }) => {
+          const sides = received ? [received.private, received.public] : [];
+          const failed = sides.filter(({ status }) => status === 'failed');
+          const asked = sides.filter(({ status }) => status !== 'skipped');
+          return {
+            outcome:
+              received === null
+                ? 'waiting'
+                : failed.length === 0
+                  ? 'ok'
+                  : failed.length < asked.length
+                    ? 'partial'
+                    : 'failed',
+            failure: failed[0]?.failure ?? null,
+          };
+        }),
+      );
+    } finally {
+      this.sends.delete(id);
+    }
+  }
+
+  // --- Recovering a project -----------------------------------------------------------------
+
+  private currentDownload(): Downloaded {
+    if (!this.downloaded)
+      throw new DoublePushError('project-changed', 'Choose the private repository again.');
+    return this.downloaded;
+  }
+
+  private async dropDownload(): Promise<void> {
+    const { downloaded } = this;
+    this.downloaded = undefined;
+    if (downloaded) await abandonRecovery(this.context.dataDirectory, downloaded.recovery.id);
+  }
+
   private answersFrom(result: SendResult): Remembered {
     const remembered: Remembered = {};
     for (const side of ['private', 'public'] as const) {
@@ -490,6 +696,7 @@ export class Service {
   }
 
   private readonly forget = (id: string): void => {
+    this.undecided.delete(id);
     for (const map of [this.answers, this.shown, this.findings, this.exposed, this.queues])
       map.delete(id);
   };
@@ -790,6 +997,92 @@ export class Service {
       return Promise.resolve(null);
     },
 
+    'recover.download': async ({ url, account, allowInsecure }) => {
+      await this.dropDownload();
+      const agreed =
+        allowInsecure ||
+        (await this.accounts.list()).some((item) => item.id === account && item.allowInsecure);
+      return this.journaled('recover-project', null, async () => {
+        const { context, end } = await this.setupContext({
+          url: account === null ? undefined : url,
+          account: account ?? undefined,
+        });
+        try {
+          const { publicAccess: access, ...rest } = context;
+          const recovery = await downloadProject(
+            { privateUrl: url, allowInsecure: agreed, access },
+            rest,
+          );
+          this.downloaded = { recovery, url, account };
+          const { suggested, branch, files, invalidProjectFile, impossible } = recovery;
+          return {
+            name: suggested?.name ?? repositoryOf(url)?.name ?? '',
+            branch,
+            files,
+            publicUrl: suggested?.publicUrl ?? null,
+            invalidProjectFile,
+            impossible,
+          };
+        } finally {
+          end();
+        }
+      });
+    },
+    'recover.choose': async () => {
+      const downloaded = this.currentDownload();
+      const folder = await this.options.desktop.chooseFolder();
+      if (folder !== undefined) downloaded.parent = folder;
+      return downloaded.parent ?? null;
+    },
+    'recover.place': async (input) => {
+      const { recovery, account, parent } = this.currentDownload();
+      if (parent === undefined) throw new DoublePushError('invalid-input', 'No destination.');
+      const choice = input.public;
+      const suggested = recovery.suggested?.publicUrl;
+      if (choice.kind === 'remote' && !suggested)
+        throw new DoublePushError('invalid-input', 'There is no such address.');
+      const publicUrl =
+        choice.kind === 'none' ? null : choice.kind === 'remote' ? suggested : choice.url;
+      const publicAccount =
+        choice.kind === 'address'
+          ? choice.account
+          : choice.kind === 'remote' && suggested
+            ? (await this.accounts.matching(suggested))?.id
+            : undefined;
+      return this.journaled('recover-project', input.name, async () => {
+        const { context, end } = await this.setupContext({
+          url: publicUrl ?? undefined,
+          account: publicAccount ?? undefined,
+        });
+        try {
+          const { record } = await placeProject(
+            recovery.id,
+            {
+              name: input.name.trim(),
+              parent,
+              folder: input.folder,
+              publicUrl: publicUrl ?? null,
+              privateAccount: account ?? undefined,
+              publicAccount: publicAccount ?? undefined,
+              privateConfirmed: input.confirmed,
+              confirmDiverged: input.confirmDiverged,
+              language: await this.language(),
+            },
+            context,
+          );
+          this.downloaded = undefined;
+          return { id: record.id };
+        } finally {
+          end();
+        }
+      });
+    },
+    'recover.cancel': async () => {
+      this.setupControl?.abort();
+      await this.dropDownload();
+      return null;
+    },
+
     'projects.list': async () => {
       const records = await listProjects(this.options.dataDirectory);
       const results = new Map<string, ProjectSummary>();
@@ -857,6 +1150,59 @@ export class Service {
           },
         }),
       ),
+    'project.receive': ({ id, decisions }) => this.receive(id, decisions),
+    'project.leaveConflicts': ({ id }) =>
+      this.exclusive(id, async () => {
+        this.undecided.delete(id);
+        await removeFolder(projectStore(this.options.dataDirectory, id).conflicts);
+        return null;
+      }),
+    'project.conflictTexts': ({ id, conflict }) =>
+      this.exclusive(id, async () =>
+        readVersions(await this.open(id), this.conflictOf(id, conflict)),
+      ),
+    'project.conflictKey': ({ id, conflict, key }) =>
+      this.exclusive(id, async () =>
+        readEnvValues(await this.open(id), this.conflictOf(id, conflict), key),
+      ),
+    'project.conflictEditor': ({ id, conflict: wanted }) =>
+      this.exclusive(id, async () => {
+        const project = await this.open(id);
+        const conflict = this.conflictOf(id, wanted);
+        const file = this.editedFile(project, conflict);
+        // Opened again: what was already typed stays.
+        if (!(await exists(file))) {
+          const labels = {
+            mine: await this.text('conflict.mine'),
+            theirs: await this.text('conflict.theirs'),
+          };
+          await privateDirectory(path.dirname(file));
+          await writeAtomic(file, await readMarked(project, conflict, labels));
+        }
+        await this.options.desktop.openText(file);
+        return null;
+      }),
+    'project.lineEndings': ({ id }) =>
+      this.exclusive(id, async () => {
+        const project = await this.open(id);
+        const { traps } = await previewSend(project);
+        const files = traps.find(({ kind }) => kind === 'env-line-endings')?.files ?? [];
+        await useLinuxLineEndings(project.repo.root, files);
+        return this.details(project);
+      }),
+    'project.installers': async ({ id }) => findInstallers((await this.record(id)).root),
+    'project.install': async ({ id, installer }) => {
+      const { root, name } = await this.record(id);
+      if (this.sends.has(id)) throw new DoublePushError('locked', 'An operation is in progress.');
+      const control = new AbortController();
+      this.sends.set(id, control);
+      try {
+        await this.journaled('install', name, () => install(root, installer, control.signal));
+      } finally {
+        this.sends.delete(id);
+      }
+      return null;
+    },
     'project.cancel': ({ id }) => {
       this.sends.get(id)?.abort();
       return Promise.resolve(null);

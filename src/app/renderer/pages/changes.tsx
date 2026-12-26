@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { PreviewFile, SendStep } from '../../../core/sync/send';
-import type { FindingView, ProjectDetails, SendOutcome } from '../../shared/contract';
+import type { ReceiveStep } from '../../../core/sync/receive';
+import type {
+  Decision,
+  FindingView,
+  ProjectDetails,
+  ReceiveOutcome,
+  SendOutcome,
+} from '../../shared/contract';
 import { call } from '../api';
 import { useAction, useApp } from '../context';
 import {
@@ -17,8 +24,10 @@ import {
 } from '../ui';
 import { size } from '../ui/format';
 import { FindingList, FindingsWithRemedies } from './findings';
+import { Behind, Conflicts, Received, Traps } from './receive';
 
 const GOOD: readonly string[] = ['sent', 'up-to-date', 'nothing-to-send', 'skipped'];
+type Step = SendStep | ReceiveStep;
 const LARGE = 50 * 1000 * 1000;
 
 export function ChangesTab({
@@ -34,7 +43,9 @@ export function ChangesTab({
   const { id } = project;
   const [message, setMessage] = useState('');
   const [missing, setMissing] = useState(false);
-  const [step, setStep] = useState<SendStep>('contacting');
+  const [step, setStep] = useState<Step>('contacting');
+  const [receiving, setReceiving] = useState(false);
+  const [received, setReceived] = useState<ReceiveOutcome>();
   const [cancelling, setCancelling] = useState(false);
   const [result, setResult] = useState<SendOutcome>();
   const sending = useAction();
@@ -61,7 +72,9 @@ export function ChangesTab({
   const send = (operation: () => Promise<SendOutcome>): void => {
     setStep('contacting');
     setCancelling(false);
+    setReceiving(false);
     setResult(undefined);
+    setReceived(undefined);
     sending.run(async () => {
       try {
         const outcome = await operation();
@@ -69,6 +82,21 @@ export function ChangesTab({
         const wrong = ['failed', 'behind', 'blocked'];
         if (![outcome.private, outcome.public].some(({ status }) => wrong.includes(status)))
           setMessage('');
+      } finally {
+        onReload();
+      }
+    });
+  };
+
+  const receive = (decisions: Readonly<Record<string, Decision>> = {}): void => {
+    setStep('contacting');
+    setCancelling(false);
+    setReceiving(true);
+    setResult(undefined);
+    setReceived(undefined);
+    sending.run(async () => {
+      try {
+        setReceived(await call('project.receive', { id, decisions }));
       } finally {
         onReload();
       }
@@ -90,6 +118,8 @@ export function ChangesTab({
   // Once files have changed again, « Sent » would be read as the state of the new ones.
   const good =
     result && [result.private, result.public].every(({ status }) => GOOD.includes(status));
+  const behind = sides.some((side) => side?.state === 'behind');
+  const { conflicts } = project;
   const waiting = !nothingNew || sides.some((side) => side?.state === 'to-send');
 
   return (
@@ -113,6 +143,24 @@ export function ChangesTab({
         </Banner>
       )}
 
+      {!working && conflicts.length > 0 && (
+        <Conflicts
+          // Other conflicts, or other versions of the same files, start the choices again.
+          key={conflicts.map((conflict) => conflict.id).join()}
+          id={id}
+          conflicts={conflicts}
+          onDecided={receive}
+          onLeave={onReload}
+        />
+      )}
+      {!working && conflicts.length === 0 && behind && (
+        <Behind
+          onReceive={() => {
+            receive();
+          }}
+        />
+      )}
+      {received && <Received outcome={received} />}
       {result && !(good && waiting) && <Result result={result} />}
       <FailureBanner failure={sending.failure} />
 
@@ -126,6 +174,7 @@ export function ChangesTab({
         />
       </div>
 
+      <Traps project={project} onChange={onChange} />
       {project.skipped.length > 0 && (
         <Banner title={t('skipped.title', { count: project.skipped.length })}>
           <LongList items={project.skipped} step={20} className="space-y-1">
@@ -142,7 +191,11 @@ export function ChangesTab({
       {working ? (
         <Progress
           step={step}
-          hasPublic={project.public !== null}
+          steps={
+            receiving || RECEIVING.some((item) => item === step && item !== 'contacting')
+              ? RECEIVING
+              : SENDING.filter((item) => project.public !== null || item !== 'sending-public')
+          }
           cancelling={cancelling}
           onCancel={() => {
             setCancelling(true);
@@ -150,12 +203,13 @@ export function ChangesTab({
           }}
         />
       ) : (
-        (waiting || project.canRetry) && (
+        conflicts.length === 0 && (
           <form
             className="space-y-4"
             onSubmit={(event) => {
               event.preventDefault();
               // Without a new file no version is recorded, so there is nothing to describe.
+              if (!waiting) return;
               if (!nothingNew && message.trim() === '') {
                 setMissing(true);
                 return;
@@ -186,7 +240,7 @@ export function ChangesTab({
             )}
             <div className="flex flex-wrap gap-3">
               {waiting && (
-                <Button look="main" type="submit" icon="up">
+                <Button look={behind ? 'plain' : 'main'} type="submit" icon="up">
                   {t('changes.send')}
                 </Button>
               )}
@@ -198,6 +252,16 @@ export function ChangesTab({
                   }}
                 >
                   {t('changes.retry')}
+                </Button>
+              )}
+              {!behind && (
+                <Button
+                  icon="down"
+                  onClick={() => {
+                    receive();
+                  }}
+                >
+                  {t('changes.receive')}
                 </Button>
               )}
             </div>
@@ -290,34 +354,29 @@ function Lane({
   );
 }
 
-const STEPS: readonly SendStep[] = [
-  'contacting',
-  'committing',
-  'sending-private',
-  'sending-public',
-];
+const SENDING: readonly Step[] = ['contacting', 'committing', 'sending-private', 'sending-public'];
+const RECEIVING: readonly Step[] = ['contacting', 'saving', 'merging', 'applying'];
 
 function Progress({
   step,
-  hasPublic,
+  steps,
   cancelling,
   onCancel,
 }: {
-  step: SendStep;
-  hasPublic: boolean;
+  step: Step;
+  steps: readonly Step[];
   cancelling: boolean;
   onCancel: () => void;
 }): ReactNode {
   const { t } = useApp();
-  const at = STEPS.indexOf(step);
+  const at = steps.indexOf(step);
   return (
     <div className="space-y-4 rounded-[10px] border border-line bg-surface p-5">
       <p role="status" className="sr-only">
         {t(`step.${step}`)}
       </p>
       <ol className="space-y-2">
-        {STEPS.filter((item) => hasPublic || item !== 'sending-public').map((item) => {
-          const position = STEPS.indexOf(item);
+        {steps.map((item, position) => {
           return (
             <li
               key={item}

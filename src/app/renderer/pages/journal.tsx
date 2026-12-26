@@ -20,6 +20,7 @@ const OUTCOMES: Record<JournalEntry['outcome'], { icon: IconName; color: string 
   ok: { icon: 'check', color: 'text-success' },
   partial: { icon: 'alert', color: 'text-danger' },
   failed: { icon: 'alert', color: 'text-danger' },
+  waiting: { icon: 'info', color: 'text-soft' },
   cancelled: { icon: 'stop', color: 'text-soft' },
 };
 

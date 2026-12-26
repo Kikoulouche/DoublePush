@@ -135,7 +135,8 @@ export function RepositoryField({
 }: {
   account: string;
   side: 'private' | 'public';
-  suggested: string;
+  /** Name of a repository to create. undefined: it must exist already. */
+  suggested?: string;
   value: string;
   onChange: (url: string) => void;
 }): ReactNode {
@@ -143,7 +144,9 @@ export function RepositoryField({
   const { data, failure, reload, replace } = useLoad(() =>
     call('accounts.repositories', { id: account }),
   );
-  const [name, setName] = useState(suggested.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, ''));
+  const [name, setName] = useState(
+    (suggested ?? '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, ''),
+  );
   const [startPublic, setStartPublic] = useState(false);
   const creating = useAction();
 
@@ -205,53 +208,61 @@ export function RepositoryField({
         </Field>
       ) : (
         <p className="text-soft">
-          {t(side === 'private' ? 'add.repository.nonePrivate' : 'add.repository.none')}
+          {t(
+            suggested === undefined
+              ? 'recover.nothing'
+              : side === 'private'
+                ? 'add.repository.nonePrivate'
+                : 'add.repository.none',
+          )}
         </p>
       )}
-      <details open={offered.length === 0}>
-        <summary className="w-fit font-semibold">{t('add.create')}</summary>
-        <div className="mt-3 space-y-4 rounded-[10px] border border-line bg-surface p-4">
-          <Field
-            label={t('add.create.name')}
-            help={side === 'private' ? t('add.create.private') : undefined}
-          >
-            {(props) => (
-              <input
-                {...props}
-                maxLength={100}
-                value={name}
-                onChange={(event) => {
-                  setName(event.target.value);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && name.trim() !== '') create();
-                }}
-              />
-            )}
-          </Field>
-          {side === 'public' && (
-            <Choices legend={t('add.create.visibility')}>
-              {[false, true].map((open) => (
-                <Choice
-                  key={String(open)}
-                  type="radio"
-                  name="visibility"
-                  checked={startPublic === open}
-                  onChange={() => {
-                    setStartPublic(open);
+      {suggested !== undefined && (
+        <details open={offered.length === 0}>
+          <summary className="w-fit font-semibold">{t('add.create')}</summary>
+          <div className="mt-3 space-y-4 rounded-[10px] border border-line bg-surface p-4">
+            <Field
+              label={t('add.create.name')}
+              help={side === 'private' ? t('add.create.private') : undefined}
+            >
+              {(props) => (
+                <input
+                  {...props}
+                  maxLength={100}
+                  value={name}
+                  onChange={(event) => {
+                    setName(event.target.value);
                   }}
-                  label={t(open ? 'add.create.startPublic' : 'add.create.startPrivate')}
-                  help={t(open ? 'add.create.startPublic.help' : 'add.create.startPrivate.help')}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && name.trim() !== '') create();
+                  }}
                 />
-              ))}
-            </Choices>
-          )}
-          <FailureBanner failure={creating.failure} />
-          <Button busy={creating.busy} disabled={name.trim() === ''} onClick={create}>
-            {t('add.create.button')}
-          </Button>
-        </div>
-      </details>
+              )}
+            </Field>
+            {side === 'public' && (
+              <Choices legend={t('add.create.visibility')}>
+                {[false, true].map((open) => (
+                  <Choice
+                    key={String(open)}
+                    type="radio"
+                    name="visibility"
+                    checked={startPublic === open}
+                    onChange={() => {
+                      setStartPublic(open);
+                    }}
+                    label={t(open ? 'add.create.startPublic' : 'add.create.startPrivate')}
+                    help={t(open ? 'add.create.startPublic.help' : 'add.create.startPrivate.help')}
+                  />
+                ))}
+              </Choices>
+            )}
+            <FailureBanner failure={creating.failure} />
+            <Button busy={creating.busy} disabled={name.trim() === ''} onClick={create}>
+              {t('add.create.button')}
+            </Button>
+          </div>
+        </details>
+      )}
     </div>
   );
 }
@@ -277,7 +288,8 @@ export function PublicTarget({
   onConnected: () => void;
   /** The address of the public remote found in .git. */
   remote: string | undefined;
-  suggested: string;
+  /** Name of a repository to create. undefined: it must exist already. */
+  suggested?: string;
   value: PublicState;
   onChange: (value: PublicState) => void;
   /** The project may do without a public side. */
@@ -345,7 +357,7 @@ export function PublicTarget({
               key={value.account}
               account={value.account}
               side="public"
-              suggested={suggested}
+              {...(suggested === undefined ? {} : { suggested })}
               value={value.url}
               onChange={(url) => {
                 onChange({ ...value, url });

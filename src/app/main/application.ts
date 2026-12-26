@@ -112,6 +112,10 @@ export async function startApplication(): Promise<void> {
         const problem = await shell.openPath(folder);
         if (problem !== '') throw new Error(problem);
       },
+      openText: async (target) => {
+        const problem = await shell.openPath(target);
+        if (problem !== '') throw new Error(problem);
+      },
       openLink: (url) => shell.openExternal(url),
     },
     onStep: (event) => window?.webContents.send('doublepush:step', event),

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { DoublePushError } from '../errors';
 import { isInside, privateDirectory, readIfPresent, writeAtomic } from '../storage/files';
 import { completeHook } from '../security/hookScript';
+import { LOAD_ANY_NAME } from './merge';
 import { isOid, type RunGit } from './objects';
 import type { PublicRepo } from './publicRepo';
 import { joinNul, runGit, splitNul } from './run';
@@ -10,6 +11,9 @@ import { isAbandoned } from '../../platform/processes';
 import { assertServerUrl } from './url';
 
 export const REMOTE = 'private';
+
+/** Where DoublePush prepares files, inside of the project. Never saved. */
+const OWN_FOLDER = '/.doublepush/';
 
 export const DEFAULT_EXCLUSIONS: readonly string[] = [
   'node_modules/',
@@ -193,11 +197,18 @@ export class CompleteRepo {
   }
 
   /** The only way to run a command on this repository. */
-  readonly git: RunGit = (args, options = {}) =>
-    runGit(
+  readonly git: RunGit = (args, options = {}) => this.gitIn(this.root, args, options);
+
+  /** Same thing, with the files in another folder: to prepare them aside. */
+  gitIn(
+    folder: string,
+    args: readonly string[],
+    options: Parameters<RunGit>[1] = {},
+  ): ReturnType<RunGit> {
+    return runGit(
       [
         `--git-dir=${this.gitDir}`,
-        `--work-tree=${this.root}`,
+        `--work-tree=${folder}`,
         '-c',
         `core.hooksPath=${this.hooks}`,
         // This one may run a program on every command.
@@ -211,8 +222,9 @@ export class CompleteRepo {
         'advice.addEmbeddedRepo=false',
         ...args,
       ],
-      { ...options, cwd: this.root },
+      { ...options, cwd: folder },
     );
+  }
 
   /** Settings may change between two sends, so they are applied each time. */
   private async configure(source: PublicRepo): Promise<void> {
@@ -253,6 +265,10 @@ export class CompleteRepo {
     return splitNul((await this.git(['ls-files', '-z', ...args])).stdout);
   }
 
+  trackedPaths(): Promise<string[]> {
+    return this.list(['--cached']);
+  }
+
   private async withPaths(args: readonly string[], paths: Iterable<string>): Promise<void> {
     const input = joinNul(paths);
     if (input === '') return; // an empty list would mean "everything"
@@ -276,7 +292,7 @@ export class CompleteRepo {
     if (exclusions.some((line) => /[\0\r\n]/.test(line)))
       throw new DoublePushError('invalid-input', 'An exclusion must fit on one line.');
     const excludeFile = path.join(this.gitDir, 'doublepush', 'exclusions');
-    await writeAtomic(excludeFile, exclusions.join('\n') + '\n');
+    await writeAtomic(excludeFile, [...exclusions, OWN_FOLDER].join('\n') + '\n');
     const byExclusions = `--exclude-from=${excludeFile}`;
 
     const publicPaths = new Set(await source.trackedPaths());
@@ -317,6 +333,32 @@ export class CompleteRepo {
     });
     for (const file of toAdd) changes.push({ path: file, kind: 'added' });
     return { changes: changes.sort((a, b) => (a.path < b.path ? -1 : 1)), skipped };
+  }
+
+  /** Among these paths, those the exclusions cover, whether they exist or not. */
+  async excludedAmong(
+    files: readonly string[],
+    exclusions: readonly string[],
+  ): Promise<Set<string>> {
+    if (files.length === 0 || exclusions.length === 0) return new Set();
+    const own = path.join(this.gitDir, 'doublepush');
+    const [index, rules] = [path.join(own, 'excluded.index'), path.join(own, 'excluded')];
+    const env = { GIT_INDEX_FILE: index };
+    const blob = await this.git(['hash-object', '-w', '--stdin'], { input: '' });
+    const oid = blob.stdout.toString('utf8').trim();
+    try {
+      await writeAtomic(rules, exclusions.join('\n') + '\n');
+      await this.git(['read-tree', '--empty'], { env });
+      await this.git([...LOAD_ANY_NAME, 'update-index', '-z', '--index-info'], {
+        env,
+        input: joinNul(files.map((file) => `100644 ${oid}\t${file}`)),
+      });
+      const args = ['ls-files', '-z', '--cached', '--ignored', `--exclude-from=${rules}`];
+      return new Set(splitNul((await this.git(args, { env })).stdout));
+    } finally {
+      await rm(index, { force: true });
+      await rm(rules, { force: true });
+    }
   }
 
   /** Records the whole project in the index: ignored files included, exclusions left out. */
@@ -389,7 +431,7 @@ export class CompleteRepo {
    * follow the same rules as in .git, except filters such as Git LFS: a pointer is not a backup.
    * Returns the files whose rule is new.
    */
-  private async keepBytesOf(files: readonly string[]): Promise<string[]> {
+  async keepBytesOf(files: readonly string[]): Promise<string[]> {
     const file = path.join(this.gitDir, 'info', 'attributes');
     const before = new Set((await readIfPresent(file))?.split('\n') ?? []);
     const rules = new Map(
