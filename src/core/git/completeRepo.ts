@@ -1,7 +1,7 @@
-import { access, constants, lstat, mkdir } from 'node:fs/promises';
+import { access, chmod, constants, lstat, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { DoublePushError } from '../errors';
-import { privateDirectory, readIfPresent, writeAtomic } from '../storage/files';
+import { isInside, privateDirectory, readIfPresent, writeAtomic } from '../storage/files';
 import { completeHook } from '../security/hookScript';
 import { isOid, type RunGit } from './objects';
 import type { PublicRepo } from './publicRepo';
@@ -66,6 +66,19 @@ const SHARED_SETTINGS = [
   'core.precomposeunicode',
 ];
 
+/** What a repository keeps when it becomes the complete one: its format and its author. */
+const KEPT_SETTINGS = /^(core\.repositoryformatversion|extensions\.\w+|user\.(name|email))$/;
+
+export interface CreateOptions {
+  /** The public repository, whose settings are followed. */
+  source: PublicRepo;
+  /** The project folder, when the public repository is still being prepared elsewhere. */
+  root?: string;
+  gitDir: string;
+  privateUrl: string;
+  allowInsecure?: boolean | undefined;
+}
+
 /** A path as a literal .gitattributes pattern. */
 function attributePattern(file: string): string {
   const literal = `/${file}`.replace(/[\\*?[\]]/g, '\\$&');
@@ -89,31 +102,74 @@ export class CompleteRepo {
     this.privateUrl = privateUrl;
   }
 
-  static async create(options: {
-    source: PublicRepo;
-    gitDir: string;
-    privateUrl: string;
-    branch: string;
-    allowInsecure?: boolean;
-  }): Promise<CompleteRepo> {
-    const { source, gitDir, privateUrl, branch } = options;
-    assertServerUrl(privateUrl, options.allowInsecure ? { allowInsecure: true } : {});
-    if (
-      !path.relative(source.root, gitDir).startsWith('..') &&
-      !path.isAbsolute(path.relative(source.root, gitDir))
-    )
-      throw new DoublePushError('invalid-input', 'The complete repository must be outside.');
-    await runGit(['check-ref-format', '--branch', branch], { cwd: source.root });
-
-    await privateDirectory(path.dirname(gitDir));
+  /** An empty complete repository. */
+  static async create(options: CreateOptions & { branch: string }): Promise<CompleteRepo> {
+    const repo = await CompleteRepo.prepare(options);
+    const { gitDir, branch } = options;
+    await runGit(['check-ref-format', '--branch', branch], { cwd: repo.root });
     await mkdir(gitDir, { mode: 0o700 }); // fails if it exists: never reuse someone else's data
-    await runGit(['init', '--quiet', '--bare', `--initial-branch=${branch}`, '.'], { cwd: gitDir });
-    const repo = new CompleteRepo(source.root, gitDir, privateUrl);
-    await runGit(['config', 'core.bare', 'false'], { cwd: gitDir });
-    await runGit(['config', 'core.worktree', source.root], { cwd: gitDir });
-    await repo.git(['remote', 'add', '--', REMOTE, privateUrl]);
-    await repo.configure(source);
+    await runGit(['init', '--quiet', '--bare', '--template=', `--initial-branch=${branch}`, '.'], {
+      cwd: gitDir,
+    });
+    await repo.settle(options.source);
     return repo;
+  }
+
+  /** Starts from the whole history of a clean .git, which is left untouched. */
+  static async cloneFrom(
+    options: CreateOptions & { signal?: AbortSignal | undefined },
+  ): Promise<CompleteRepo> {
+    const repo = await CompleteRepo.prepare(options);
+    const { gitDir, source, signal } = options;
+    await mkdir(gitDir, { mode: 0o700 });
+    const clone = ['clone', '--quiet', '--bare', '--no-hardlinks', '--template='];
+    await runGit(
+      ['-c', 'protocol.file.allow=always', ...clone, '--', await source.commonDirectory(), gitDir],
+      { cwd: path.dirname(gitDir), signal },
+    );
+    await repo.settle(source);
+    await repo.git(['reset', '--mixed', '--quiet']);
+    return repo;
+  }
+
+  /** Takes over a copy of an existing .git, private history included. */
+  static async adopt(options: CreateOptions): Promise<CompleteRepo> {
+    const repo = await CompleteRepo.prepare(options);
+    await chmod(options.gitDir, 0o700);
+    await repo.settle(options.source);
+    return repo;
+  }
+
+  private static async prepare(options: CreateOptions): Promise<CompleteRepo> {
+    const { source, gitDir, privateUrl } = options;
+    const root = options.root ?? source.root;
+    assertServerUrl(privateUrl, options.allowInsecure ? { allowInsecure: true } : {});
+    if (isInside(root, gitDir))
+      throw new DoublePushError('invalid-input', 'The complete repository must be outside.');
+    await privateDirectory(path.dirname(gitDir));
+    return new CompleteRepo(root, gitDir, privateUrl);
+  }
+
+  /** Gives the repository settings of its own. Nothing of the former ones can redirect a push. */
+  private async settle(source: PublicRepo): Promise<void> {
+    const cwd = this.gitDir;
+    const file = path.join(this.gitDir, 'config');
+    const list = await runGit(['config', '--file', file, '--list', '-z'], { cwd });
+    await rm(file);
+    await rm(path.join(this.gitDir, 'config.worktree'), { force: true });
+    for (const entry of splitNul(list.stdout)) {
+      const at = entry.indexOf('\n');
+      const name = at === -1 ? entry : entry.slice(0, at);
+      if (KEPT_SETTINGS.test(name) && name !== 'extensions.worktreeconfig')
+        await runGit(
+          ['config', '--file', file, '--add', name, at === -1 ? 'true' : entry.slice(at + 1)],
+          { cwd },
+        );
+    }
+    await runGit(['config', '--file', file, 'core.bare', 'false'], { cwd });
+    await runGit(['config', '--file', file, 'core.worktree', this.root], { cwd });
+    await this.git(['remote', 'add', '--', REMOTE, this.privateUrl]);
+    await this.configure(source);
   }
 
   static async open(options: {

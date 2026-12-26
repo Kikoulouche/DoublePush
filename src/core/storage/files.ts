@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
-import { chmod, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { chmod, mkdir, open, readdir, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { z } from 'zod';
 import { DoublePushError } from '../errors';
@@ -10,15 +10,32 @@ export const isMissing = (error: unknown): boolean =>
   'code' in error &&
   (error.code === 'ENOENT' || error.code === 'ENOTDIR');
 
+/** True when `child` is `parent`, or is somewhere below it. */
+export function isInside(parent: string, child: string): boolean {
+  const relative = path.relative(parent, child);
+  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
 /** Creates a folder only the current user can open. Windows relies on the profile's own rights. */
 export async function privateDirectory(directory: string): Promise<void> {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   await chmod(directory, 0o700);
 }
 
-/** Replaces a file in one step: after a crash, either the old or the new content is there. */
-export async function writeAtomic(file: string, content: string, mode = 0o600): Promise<void> {
-  const temporary = `${file}.${randomBytes(6).toString('hex')}.tmp`;
+const TEMPORARY = '.doublepush-tmp';
+
+/**
+ * Replaces a file in one step: after a crash, either the old or the new content is there.
+ * The temporary file may remain, so it goes to `aside` when the folder belongs to the user.
+ */
+export async function writeAtomic(
+  file: string,
+  content: string,
+  mode = 0o600,
+  aside = path.dirname(file),
+): Promise<void> {
+  const name = `${path.basename(file)}.${randomBytes(6).toString('hex')}${TEMPORARY}`;
+  const temporary = path.join(aside, name);
   try {
     const flags = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL;
     const handle = await open(temporary, flags, mode);
@@ -34,6 +51,13 @@ export async function writeAtomic(file: string, content: string, mode = 0o600): 
     await rm(temporary, { force: true });
     throw error;
   }
+}
+
+/** Removes what an interrupted `writeAtomic` left in a folder. */
+export async function removeTemporaries(folder: string): Promise<void> {
+  const names = await readdir(folder).catch((): string[] => []);
+  for (const name of names)
+    if (name.endsWith(TEMPORARY)) await rm(path.join(folder, name), { force: true });
 }
 
 export async function readIfPresent(file: string): Promise<string | undefined> {

@@ -1,9 +1,16 @@
-import { mkdir, readdir, rename, stat } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import type { PublicRepo } from '../git/publicRepo';
 import type { ProjectStore } from '../storage/projectStore';
-import { privateDirectory, readIfPresent, writeAtomic, writeJson } from '../storage/files';
+import {
+  removeTemporaries,
+  isInside,
+  privateDirectory,
+  readIfPresent,
+  writeAtomic,
+  writeJson,
+} from '../storage/files';
 import type { DenyList } from './denylist';
 import { HOOK_MARK, publicHook, relayHook, shellQuote, type HookRunner } from './hookScript';
 
@@ -13,6 +20,8 @@ export const hookContextSchema = z.strictObject({
   language: z.enum(['fr', 'en']),
   forbidden: z.array(z.string()),
   allowances: z.string().min(1),
+  /** Why nothing may be published for now, whatever is pushed. */
+  hold: z.enum(['history-exposed']).nullable(),
   complete: z.strictObject({ gitDir: z.string().min(1), url: z.string().min(1) }).nullable(),
 });
 
@@ -50,23 +59,58 @@ const RELAYED_IF_PRESENT = [
   'proc-receive',
 ];
 
+function withoutBlock(text: string): string {
+  const start = text.indexOf(BEGIN);
+  const end = text.indexOf(END, start);
+  if (start === -1 || end === -1) return text;
+  return text.slice(0, start) + text.slice(end + END.length).replace(/^\r?\n/, '');
+}
+
 /** Barrier 2, seen by every Git client. Lines written by the user are kept. */
 export async function writeExcludes(repo: PublicRepo, deny: DenyList): Promise<void> {
   const file = await repo.gitPath('info/exclude');
   const current = (await readIfPresent(file)) ?? '';
-  const block = [BEGIN, ...deny.toGitExclude(), END].join('\n');
-  const start = current.indexOf(BEGIN);
-  const end = current.indexOf(END, start);
-  const own =
-    start !== -1 && end !== -1
-      ? current.slice(0, start) + current.slice(end + END.length).replace(/^\r?\n/, '')
-      : current;
+  const own = withoutBlock(current);
   // Last, because the last matching rule wins.
   const separator = own === '' || own.endsWith('\n') ? '' : '\n';
-  const next = `${own}${separator}${block}\n`;
+  const next = `${own}${separator}${[BEGIN, ...deny.toGitExclude(), END].join('\n')}\n`;
   if (next === current) return;
   await mkdir(path.dirname(file), { recursive: true });
   await writeAtomic(file, next, 0o644);
+}
+
+/** Takes the protections away when a project leaves DoublePush. Everything else stays. */
+export async function unprotect(repo: PublicRepo): Promise<void> {
+  const exclude = await repo.gitPath('info/exclude');
+  const text = await readIfPresent(exclude);
+  if (text !== undefined && withoutBlock(text) !== text)
+    await writeAtomic(exclude, withoutBlock(text), 0o644);
+
+  const common = await repo.commonDirectory();
+  await removeTemporaries(path.dirname(exclude));
+  await removeTemporaries(path.join(common, 'hooks'));
+  const get = async (name: string): Promise<string | undefined> => {
+    const args = ['config', '--local', '--get', name];
+    const { code, stdout } = await repo.git(args, { okCodes: [1] });
+    return code === 0 ? stdout.toString('utf8').replace(/\r?\n$/, '') : undefined;
+  };
+  const own = path.join(common, 'doublepush');
+  const current = await get('core.hooksPath');
+  if (current !== undefined && isInside(own, path.resolve(repo.root, current))) {
+    const previous = await get('doublepush.previousHooksPath');
+    if (previous !== undefined && (await get('doublepush.previousHooksWereLocal')) === 'true')
+      await repo.git(['config', '--local', 'core.hooksPath', previous]);
+    else await repo.git(['config', '--local', '--unset-all', 'core.hooksPath']);
+  }
+  await repo.git(['config', '--local', '--remove-section', 'doublepush'], { okCodes: [1, 128] });
+  await rm(own, { recursive: true, force: true });
+
+  const hook = path.join(common, 'hooks', 'pre-push');
+  if ((await readIfPresent(hook))?.includes(HOOK_MARK)) {
+    await rm(hook);
+    const previous = path.join(common, 'hooks', PREVIOUS);
+    if ((await readIfPresent(previous)) !== undefined) await rename(previous, hook);
+  }
 }
 
 async function writeHook(file: string, content: string): Promise<boolean> {
@@ -161,6 +205,7 @@ export async function protect(options: {
   runner: HookRunner;
   language: 'fr' | 'en';
   complete: { gitDir: string; url: string } | null;
+  hold?: 'history-exposed' | null;
 }): Promise<{ hookRepaired: boolean }> {
   const { repo, store, deny, runner, language, complete } = options;
   await privateDirectory(store.directory);
@@ -170,6 +215,7 @@ export async function protect(options: {
     language,
     forbidden: [...deny.patterns],
     allowances: store.allowances,
+    hold: options.hold ?? null,
     complete,
   };
   await writeJson(store.hookContext, context);

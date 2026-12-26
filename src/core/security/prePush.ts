@@ -7,7 +7,7 @@ import { DenyList } from './denylist';
 import { assertNotLinked, assertPublicDestination } from './destination';
 import { PublicGuard, type OutgoingRef } from './guard';
 import { hookContextSchema } from './protect';
-import { formatFailure, formatFindings } from './report';
+import { formatFailure, formatFindings, formatHold } from './report';
 
 /** The commits a server says it has. An empty answer only means that more will be checked. */
 export async function serverTips(repo: PublicRepo, url: string): Promise<string[]> {
@@ -61,6 +61,7 @@ export async function checkPrePush(options: {
     }
     const { refs, known, hasNew } = parseRefs(options.input);
     if (refs.length === 0) return { allowed: true, report: '' };
+    if (context.hold) return { allowed: false, report: formatHold(language) };
     if (hasNew) known.push(...(await serverTips(repo, options.url)));
 
     const guard = await PublicGuard.create({

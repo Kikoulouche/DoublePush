@@ -88,3 +88,9 @@ export function formatFindings(findings: readonly Finding[], language: Language)
 
 export const formatFailure = (reason: string, language: Language): string =>
   `${TEXT[language].failed}\n  ${printable(reason)}`;
+
+/** The online history holds secrets, and the user has not dealt with them yet. */
+export const formatHold = (language: Language): string =>
+  language === 'fr'
+    ? 'DoublePush : l’historique public contient déjà des éléments privés. Changez les clés concernées, puis confirmez-le dans DoublePush.'
+    : 'DoublePush: the public history already holds private content. Change the keys concerned, then confirm it in DoublePush.';

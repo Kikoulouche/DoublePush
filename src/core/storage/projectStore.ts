@@ -9,6 +9,11 @@ export interface ProjectStore {
   allowances: string;
   hookContext: string;
   lock: string;
+  /** The project once added. Its presence means the setup went to its end. */
+  record: string;
+  /** The setup under way. Its presence at startup means it was interrupted. */
+  journal: string;
+  backups: string;
 }
 
 export function projectStore(dataDirectory: string, id: string): ProjectStore {
@@ -23,5 +28,8 @@ export function projectStore(dataDirectory: string, id: string): ProjectStore {
     allowances: path.join(directory, 'allowances.json'),
     hookContext: path.join(directory, 'hook.json'),
     lock: path.join(directory, 'operation.lock'),
+    record: path.join(directory, 'project.json'),
+    journal: path.join(directory, 'setup.json'),
+    backups: path.join(dataDirectory, 'sauvegardes', id),
   };
 }

@@ -64,3 +64,13 @@ export function repositoryIdentity(url: string, base: string): string {
   const scp = /^(?:[^@/]+@)?([^:/]+):(.*)$/.exec(url);
   return clean(scp?.[1] ?? '', scp?.[2] ?? url);
 }
+
+/** The address without user name and password. SSH user names are part of the address. */
+export function withoutCredentials(url: string): string {
+  if (!/^https?:\/\//i.test(url) || !URL.canParse(url)) return url;
+  const parsed = new URL(url);
+  if (parsed.username === '' && parsed.password === '') return url;
+  parsed.username = '';
+  parsed.password = '';
+  return parsed.href;
+}

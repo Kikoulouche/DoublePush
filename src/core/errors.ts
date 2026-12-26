@@ -16,7 +16,15 @@ export type ErrorCode =
   | 'not-private'
   | 'insecure-url'
   | 'not-fast-forward'
-  | 'check-failed';
+  | 'check-failed'
+  | 'unsupported-project'
+  | 'already-added'
+  | 'project-changed'
+  | 'public-diverged'
+  | 'public-branch-missing'
+  | 'copy-failed'
+  | 'disk-full'
+  | 'folder-busy';
 
 /** An error the interface can translate: the code is stable, the message is for developers. */
 export class DoublePushError extends Error {

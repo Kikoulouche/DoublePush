@@ -19,6 +19,9 @@ const IN_PROGRESS = [
   'rebase-apply',
 ];
 
+/** To look at a folder that is not trusted yet: writes nothing, and starts none of its programs. */
+const INSPECT = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath='];
+
 async function exists(file: string): Promise<boolean> {
   try {
     await stat(file);
@@ -32,16 +35,17 @@ async function exists(file: string): Promise<boolean> {
 /** The project's own .git, the one the code editor sees. Nothing private may ever enter it. */
 export class PublicRepo {
   readonly root: string;
-  readonly prefix: readonly string[] = [];
+  readonly prefix: readonly string[];
 
-  private constructor(root: string) {
+  private constructor(root: string, prefix: readonly string[]) {
     this.root = root;
+    this.prefix = prefix;
   }
 
   /** Opens the repository of this exact folder, never the one of a parent folder. */
-  static async open(root: string): Promise<PublicRepo> {
+  static async open(root: string, options: { inspect?: boolean } = {}): Promise<PublicRepo> {
     const resolved = await realpath(root);
-    const repo = new PublicRepo(resolved);
+    const repo = new PublicRepo(resolved, options.inspect ? INSPECT : []);
     try {
       const { stdout } = await repo.git(['rev-parse', '--show-toplevel']);
       const top = await realpath(stdout.toString('utf8').replace(/\r?\n$/, ''));
@@ -61,7 +65,7 @@ export class PublicRepo {
         'git-forbidden',
         'Forced additions are forbidden in this repository.',
       );
-    return runGit(args, { ...options, cwd: this.root });
+    return runGit([...this.prefix, ...args], { ...options, cwd: this.root });
   };
 
   private async line(args: readonly string[], okCodes: readonly number[] = []): Promise<string> {
@@ -155,5 +159,23 @@ export class PublicRepo {
         for (const url of text.split('\n')) if (url !== '') urls.push({ name, url });
       }
     return urls;
+  }
+
+  /** Among these commits, those this repository has. */
+  async presentCommits(oids: Iterable<string>): Promise<string[]> {
+    const present: string[] = [];
+    for (const oid of new Set(oids)) {
+      if (!isOid(oid)) continue;
+      const args = ['cat-file', '-e', `${oid}^{commit}`];
+      if ((await this.git(args, { okCodes: [1, 128] })).code === 0) present.push(oid);
+    }
+    return present;
+  }
+
+  /** How many commits lead to `from` and to none of the others. */
+  async countCommits(from: string, others: readonly string[]): Promise<number> {
+    const input = [from, ...others.map((oid) => `^${oid}`)].join('\n') + '\n';
+    const { stdout } = await this.git(['rev-list', '--count', '--stdin'], { input });
+    return Number(stdout.toString('utf8'));
   }
 }

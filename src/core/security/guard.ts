@@ -68,9 +68,11 @@ export class PublicGuard {
     repo: PublicRepo;
     deny: DenyList;
     allowances: Allowances;
+    /** The folder whose .env files matter, when the repository is still being prepared. */
+    envRoot?: string;
     signal?: AbortSignal | undefined;
   }): Promise<PublicGuard> {
-    const env = await collectEnvValues(options.repo.root);
+    const env = await collectEnvValues(options.envRoot ?? options.repo.root);
     return new PublicGuard(
       options.repo,
       options.deny,
@@ -349,12 +351,7 @@ export class PublicGuard {
     known: readonly string[],
   ): Promise<string[]> {
     if (commits.length === 0) return [];
-    const present: string[] = [];
-    for (const oid of new Set(known)) {
-      if (!isOid(oid)) continue;
-      const args = ['cat-file', '-e', `${oid}^{commit}`];
-      if ((await this.repo.git(args, { okCodes: [1, 128] })).code === 0) present.push(oid);
-    }
+    const present = await this.repo.presentCommits(known);
     const input = [...commits, ...present.map((oid) => `^${oid}`)].join('\n') + '\n';
     const { stdout } = await this.repo.git(['rev-list', '--stdin'], { input });
     return stdout

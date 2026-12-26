@@ -36,10 +36,10 @@ function placeKey(place: Place): string {
  * there is no way to express "ignore this rule" or "ignore this file".
  */
 export class Allowances {
-  private readonly file: string;
+  private file: string | undefined;
   private data: z.infer<typeof schema>;
 
-  private constructor(file: string, data: z.infer<typeof schema>) {
+  private constructor(file: string | undefined, data: z.infer<typeof schema>) {
     this.file = file;
     this.data = data;
   }
@@ -54,6 +54,21 @@ export class Allowances {
     });
     await created.save();
     return created;
+  }
+
+  /** Kept in memory while a folder is only being looked at. */
+  static temporary(): Allowances {
+    return new Allowances(undefined, {
+      version: 1,
+      key: randomBytes(32).toString('hex'),
+      accepted: [],
+    });
+  }
+
+  /** Attaches temporary allowances to the project that is being added. */
+  async saveTo(file: string): Promise<void> {
+    this.file = file;
+    await this.save();
   }
 
   fingerprint(rule: string, place: Place, content: string | Buffer): string {
@@ -96,6 +111,7 @@ export class Allowances {
   }
 
   private async save(): Promise<void> {
+    if (this.file === undefined) return;
     await privateDirectory(path.dirname(this.file));
     await writeJson(this.file, this.data);
   }

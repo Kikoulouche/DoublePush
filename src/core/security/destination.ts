@@ -4,7 +4,7 @@ import { DoublePushError } from '../errors';
 import type { CompleteRepo } from '../git/completeRepo';
 import type { PublicRepo } from '../git/publicRepo';
 import { repositoryIdentity } from '../git/url';
-import { isMissing } from '../storage/files';
+import { isInside, isMissing } from '../storage/files';
 
 const real = async (file: string): Promise<string> => {
   try {
@@ -59,8 +59,7 @@ export async function assertNotLinked(
   for (const line of alternates.split(/\r?\n/)) {
     if (line === '' || line.startsWith('#')) continue;
     const target = await real(path.resolve(objects, line));
-    if (!path.relative(completeDir, target).startsWith('..'))
-      refuse('.git borrows objects from the complete repository.');
+    if (isInside(completeDir, target)) refuse('.git borrows objects from the complete repository.');
   }
 }
 
