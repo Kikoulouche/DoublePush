@@ -26,7 +26,8 @@ export function size(bytes: number, language: Language): string {
   return new Intl.NumberFormat(language, {
     style: 'unit',
     unit: units[at] ?? 'byte',
-    unitDisplay: 'short',
+    // The short form of a byte is not a plural in English: "3 byte".
+    unitDisplay: at === 0 ? 'long' : 'short',
     maximumFractionDigits: 1,
   }).format(bytes / 1000 ** at);
 }

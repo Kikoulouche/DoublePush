@@ -189,6 +189,37 @@ export function NotificationsControl({
   );
 }
 
+const HOURS = [4, 8, 24, 48, 72, 168];
+
+export function ReminderControl({ value, onChange }: ControlProps<number | null>): ReactNode {
+  const { t } = useApp();
+  const hours = [...new Set([...HOURS, ...(value === null ? [] : [value])])];
+  return (
+    <Field label={t('reminder.title')} help={t('reminder.help')}>
+      {(props) => (
+        <select
+          {...props}
+          className={`${props.className} max-w-xs`}
+          value={value ?? ''}
+          onChange={(event) => {
+            const wanted = event.target.value;
+            onChange(wanted === '' ? null : Number(wanted));
+          }}
+        >
+          <option value="">{t('reminder.never')}</option>
+          {hours
+            .sort((a, b) => a - b)
+            .map((count) => (
+              <option key={count} value={count}>
+                {t('reminder.hours', { count })}
+              </option>
+            ))}
+        </select>
+      )}
+    </Field>
+  );
+}
+
 /** A name and an e-mail, saved with a button. */
 export function IdentityFields({
   value,

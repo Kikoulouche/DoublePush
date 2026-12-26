@@ -23,6 +23,8 @@ export interface DesktopWorld {
   document: string | undefined;
   saved: { name: string; content: string }[];
   program: string | undefined;
+  /** Files the user would attach to a version. */
+  files: string[];
   startFolders: (string | undefined)[];
 }
 
@@ -66,6 +68,7 @@ export async function createService(
     document: undefined,
     saved: [],
     program: undefined,
+    files: [],
     startFolders: [],
   };
   const desktop: Desktop = {
@@ -73,6 +76,7 @@ export async function createService(
       world.startFolders.push(first);
       return Promise.resolve(folder.project);
     },
+    chooseFiles: () => Promise.resolve(world.files),
     chooseProgram: () => Promise.resolve(world.program),
     start: ({ file, args }, cwd) => {
       world.started.push({ file, args, cwd });

@@ -7,6 +7,7 @@ import { Banner, Button, Choice, Dialog, FailureBanner, Field, Icon, Section } f
 import { when } from '../ui/format';
 import { AutomationForm } from './automation';
 import { linesOf } from './controls';
+import { DatabaseSection } from './database';
 import { ExplainFile } from './explain';
 import { ForbiddenForm } from './generalSettings';
 import { OwnSettings } from './ownSettings';
@@ -113,6 +114,7 @@ export function ProjectSettingsTab({
       </Section>
 
       <OwnSettings id={id} />
+      <DatabaseSection id={id} />
       <AutomationForm project={project} onChange={onChange} />
 
       <Section title={t('ps.addresses')}>

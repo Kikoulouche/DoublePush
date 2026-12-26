@@ -30,6 +30,25 @@ export interface CreateRepository {
   private: boolean;
 }
 
+/** A version as the service shows it. A draft is only seen by those who can write. */
+export interface Release {
+  id: number;
+  tag: string;
+  name: string;
+  notes: string;
+  draft: boolean;
+  /** Its page. */
+  url: string;
+  assets: { name: string; size: number }[];
+}
+
+export interface NewRelease {
+  tag: string;
+  name: string;
+  notes: string;
+  prerelease: boolean;
+}
+
 /** What DoublePush expects from a Git hosting service. */
 export interface Provider {
   readonly kind: 'forgejo' | 'github';
@@ -40,6 +59,21 @@ export interface Provider {
   get(repository: RepositoryRef): Promise<Repository>;
   create(options: CreateRepository): Promise<Repository>;
   readVisibility(repository: RepositoryRef): Promise<Visibility>;
+  /** The most recent ones, drafts included. */
+  releases(repository: RepositoryRef): Promise<Release[]>;
+  /** Always as a draft: nobody else sees it yet. The tag must exist. */
+  draftRelease(repository: RepositoryRef, release: NewRelease): Promise<Release>;
+  attach(
+    repository: RepositoryRef,
+    release: number,
+    file: { name: string; content: Buffer; signal?: AbortSignal | undefined },
+  ): Promise<void>;
+  /** Makes a draft visible, with these notes. */
+  publishRelease(
+    repository: RepositoryRef,
+    release: number,
+    text: Pick<NewRelease, 'name' | 'notes'>,
+  ): Promise<Release>;
 }
 
 /** Forgejo, Gitea and GitHub describe a repository in the same way, apart from `empty`. */
@@ -67,6 +101,26 @@ export function toRepository(answer: z.infer<typeof repositorySchema>): Reposito
     archived: answer.archived ?? false,
   };
 }
+
+export const releaseSchema = z.object({
+  id: z.int(),
+  tag_name: z.string(),
+  name: z.string().nullable(),
+  body: z.string().nullish(),
+  draft: z.boolean(),
+  html_url: z.string(),
+  assets: z.array(z.object({ name: z.string(), size: z.number() })).nullish(),
+});
+
+export const toRelease = (answer: z.infer<typeof releaseSchema>): Release => ({
+  id: answer.id,
+  tag: answer.tag_name,
+  name: answer.name ?? '',
+  notes: answer.body ?? '',
+  draft: answer.draft,
+  url: answer.html_url,
+  assets: (answer.assets ?? []).map(({ name, size }) => ({ name, size })),
+});
 
 /** Names every service accepts. */
 export const isRepositoryName = (name: string): boolean =>

@@ -30,6 +30,24 @@ export function conventional(options: {
 export const isConventional = (message: string): boolean =>
   new RegExp(`^(?:${COMMIT_TYPES.join('|')})(?:\\([^()\\r\\n]+\\))?!?: \\S`).test(message);
 
+/** The message of a project sent without being opened. */
+export function quickMessage(
+  own: { templates: readonly string[]; conventional: boolean },
+  project: { name: string; branch: string; changes: number },
+  usual: string,
+): string {
+  const { name, branch, changes } = project;
+  const values = { project: name, branch, files: changes };
+  const text = fillTemplate(own.templates[0] ?? usual, values);
+  return asConventional(own, text);
+}
+
+/** Gives a type to a message that must have one. */
+export const asConventional = (own: { conventional: boolean }, text: string): string =>
+  own.conventional && !isConventional(text)
+    ? conventional({ type: 'chore', scope: '', breaking: false, text })
+    : text;
+
 export const TEMPLATE_FIELDS = ['date', 'time', 'project', 'branch', 'files'] as const;
 
 /** Fills in {date}, {project}… What is not known stays as it was typed. */

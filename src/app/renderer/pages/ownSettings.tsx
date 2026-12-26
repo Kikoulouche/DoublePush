@@ -11,6 +11,7 @@ import {
   LinesForm,
   NotificationsControl,
   PreviewControl,
+  ReminderControl,
   SizeControl,
 } from './controls';
 
@@ -22,6 +23,7 @@ const LABELS = {
   sizeWarning: 'sending.size',
   identity: 'settings.identity',
   notifications: 'settings.section.notifications',
+  reminderHours: 'reminder.title',
 } as const satisfies Record<keyof ProjectChoices, string>;
 
 /** Each global setting can be replaced for this project, then followed again. */
@@ -88,6 +90,14 @@ export function OwnSettings({ id }: { id: string }): ReactNode {
         value={values.notifications}
         onChange={(value) => {
           set('notifications', value);
+        }}
+      />
+    ),
+    reminderHours: (
+      <ReminderControl
+        value={values.reminderHours}
+        onChange={(value) => {
+          set('reminderHours', value);
         }}
       />
     ),

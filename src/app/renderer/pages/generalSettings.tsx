@@ -25,6 +25,7 @@ import {
   LinesForm,
   NotificationsControl,
   PreviewControl,
+  ReminderControl,
   SizeControl,
 } from './controls';
 import { ExplainAnywhere } from './explain';
@@ -216,6 +217,14 @@ export function NotificationSettings(): ReactNode {
         >
           {t('notifications.test')}
         </Button>
+      </Setting>
+      <Setting words={['reminder.title', 'reminder.help']}>
+        <ReminderControl
+          value={settings.reminderHours}
+          onChange={(reminderHours) => {
+            change({ reminderHours });
+          }}
+        />
       </Setting>
       <Setting words={['notifications.quiet', 'notifications.quiet.on']}>
         <h3>{t('notifications.quiet')}</h3>
@@ -465,6 +474,38 @@ export function ApplicationSettings(): ReactNode {
           <ToolChoice kind={kind} tools={tools.data?.[kind] ?? []} />
         </Setting>
       ))}
+      <Setting words={['desktop.title', 'desktop.tray', 'desktop.close', 'desktop.login']}>
+        <h3>{t('desktop.title')}</h3>
+        <Choice
+          type="checkbox"
+          checked={settings.tray}
+          onChange={(tray) => {
+            change({ tray });
+          }}
+          label={t('desktop.tray')}
+          help={t('desktop.tray.help')}
+        />
+        {settings.tray && (
+          <Choice
+            type="checkbox"
+            checked={settings.closeToTray}
+            onChange={(closeToTray) => {
+              change({ closeToTray });
+            }}
+            label={t('desktop.close')}
+            help={t('desktop.close.help')}
+          />
+        )}
+        <Choice
+          type="checkbox"
+          checked={settings.launchAtLogin}
+          onChange={(launchAtLogin) => {
+            change({ launchAtLogin });
+          }}
+          label={t('desktop.login')}
+          help={t('desktop.login.help')}
+        />
+      </Setting>
       <Setting words={['backups.title', 'backups.help', 'backups.keep']}>
         <h3>{t('backups.title')}</h3>
         <p className="max-w-[65ch] text-soft">{t('backups.help')}</p>

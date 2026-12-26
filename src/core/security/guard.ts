@@ -11,6 +11,7 @@ import {
   type TreeEntry,
 } from '../git/objects';
 import type { PublicRepo } from '../git/publicRepo';
+import { lookInside } from '../release/archive';
 import { splitNul } from '../git/run';
 import { isMissing } from '../storage/files';
 import type { Allowances } from './allowances';
@@ -162,6 +163,24 @@ export class PublicGuard {
   /** Release notes are published as they are. */
   checkReleaseNotes(notes: string): CheckResult {
     return this.allowances.sort(this.inText(notes, (line) => ({ kind: 'release-notes', line })));
+  }
+
+  /**
+   * A file about to be attached to a version. It is in no commit, and may be an archive: what it
+   * holds is looked at as well. `opaque`: part of it could not be, so only the user can vouch.
+   */
+  checkAttachment(name: string, content: Buffer): CheckResult & { opaque: boolean } {
+    if (content.length > MAXIMUM_SCANNED_SIZE)
+      return { ...this.allowances.sort([this.tooLarge(name, name)]), opaque: true };
+    const findings: Finding[] = [];
+    const inspect = (file: string, data: Buffer): void => {
+      findings.push(...this.inName(file, normalize(data), false), ...this.inContent(file, data));
+    };
+    inspect(name, content);
+    const readable = lookInside(name, content, (entry) => {
+      inspect(entry.name, entry.content);
+    });
+    return { ...this.allowances.sort(findings), opaque: !readable };
   }
 
   // --- Barriers 2 and 3: names -------------------------------------------------------------

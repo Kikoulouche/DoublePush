@@ -249,7 +249,8 @@ describe('formats', () => {
   });
 
   it('say how large', () => {
-    expect(size(0, 'en')).toBe('0 byte');
+    expect(size(0, 'en')).toBe('0 bytes');
+    expect(size(37, 'fr')).toBe('37\u00a0octets');
     expect(size(1234, 'en')).toBe('1.2 kB');
     expect(size(75_000_000, 'en')).toBe('75 MB');
   });

@@ -8,7 +8,7 @@ import { expect, it, onTestFinished, vi } from 'vitest';
 import { connectAccounts, launchApp } from '../helpers/app';
 import { temporaryDirectory } from '../helpers/sandbox';
 
-it('gives the page nothing but its two functions', async () => {
+it('gives the page nothing but its three functions', async () => {
   const { page, app, home } = await launchApp();
   const outside = home.url;
   const seen = await page.evaluate(async (address) => {
@@ -47,7 +47,7 @@ it('gives the page nothing but its two functions', async () => {
   }, outside);
   expect(seen).toEqual({
     names: [],
-    bridge: ['call', 'onStep'],
+    bridge: ['call', 'onOpen', 'onStep'],
     network: 'refused',
     evaluation: 'refused',
     read: 'refused',

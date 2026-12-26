@@ -30,7 +30,7 @@ const TEMPORARY = '.doublepush-tmp';
  */
 export async function writeAtomic(
   file: string,
-  content: string,
+  content: string | Buffer,
   mode = 0o600,
   aside = path.dirname(file),
 ): Promise<void> {
@@ -40,7 +40,7 @@ export async function writeAtomic(
     const flags = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL;
     const handle = await open(temporary, flags, mode);
     try {
-      await handle.writeFile(content, 'utf8');
+      await handle.writeFile(content);
       await handle.chmod(mode);
       await handle.sync();
     } finally {
@@ -64,7 +64,7 @@ export async function removeTemporaries(folder: string): Promise<void> {
 export async function writeInProject(
   root: string,
   name: string,
-  content: string,
+  content: string | Buffer,
   mode: number,
 ): Promise<void> {
   // This folder is forbidden on the public side.

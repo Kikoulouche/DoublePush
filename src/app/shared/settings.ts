@@ -29,8 +29,22 @@ export const DEFAULTS: Settings = {
   sizeWarning: 50,
   notifications: { sent: false, problem: true, received: false },
   identity: null,
+  reminderHours: null,
   quietHours: null,
   valuesLocked: false,
+  tray: true,
+  closeToTray: false,
+  launchAtLogin: false,
+  ai: {
+    enabled: false,
+    url: 'http://127.0.0.1:11434',
+    model: '',
+    language: 'interface',
+    style: 'simple',
+    instructions: '',
+    timeout: 120,
+    accepted: null,
+  },
   backupDays: null,
   welcomed: false,
   exclusions: [...DEFAULT_EXCLUSIONS],
@@ -41,6 +55,7 @@ export const DEFAULTS: Settings = {
   groups: {},
   projects: {},
   automation: {},
+  databases: {},
 };
 
 /** The settings a project really uses: its own, then those of the whole application. */
@@ -56,6 +71,7 @@ export function settingsFor(settings: Settings, id: string): ProjectChoices {
     sizeWarning: pick('sizeWarning'),
     notifications: pick('notifications'),
     identity: pick('identity'),
+    reminderHours: pick('reminderHours'),
   };
 }
 
@@ -86,9 +102,18 @@ export const SECTIONS = {
   shortcuts: ['shortcuts'],
   sending: ['destination', 'preview', 'conventional', 'templates', 'sizeWarning', 'identity'],
   files: ['exclusions', 'forbidden'],
-  notifications: ['notifications', 'quietHours'],
+  notifications: ['notifications', 'reminderHours', 'quietHours'],
+  ai: ['ai'],
   security: ['valuesLocked'],
-  application: ['editor', 'terminal', 'projectsFolder', 'backupDays'],
+  application: [
+    'editor',
+    'terminal',
+    'projectsFolder',
+    'tray',
+    'closeToTray',
+    'launchAtLogin',
+    'backupDays',
+  ],
 } as const satisfies Record<string, readonly (keyof Settings)[]>;
 export type SectionName = keyof typeof SECTIONS;
 export const SECTION_NAMES = Object.keys(SECTIONS) as SectionName[];

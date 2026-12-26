@@ -1,7 +1,16 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type { Bridge, StepEvent } from '../shared/contract';
 
-/** The page gets these two functions, and nothing of Electron or Node. */
+type Wanted = Parameters<Parameters<Bridge['onOpen']>[0]>[0];
+/** Asked for while the page was still being built: given to it once it listens. */
+let wanted: Wanted | undefined;
+let onWanted: ((project: Wanted) => void) | undefined;
+ipcRenderer.on('doublepush:open', (_: IpcRendererEvent, project: Wanted) => {
+  if (onWanted) onWanted(project);
+  else wanted = project;
+});
+
+/** The page gets these functions, and nothing of Electron or Node. */
 const bridge: Bridge = {
   call: (method, input) => ipcRenderer.invoke('doublepush:call', method, input),
   onStep: (listener) => {
@@ -10,6 +19,14 @@ const bridge: Bridge = {
     };
     ipcRenderer.on('doublepush:step', relay);
     return () => ipcRenderer.off('doublepush:step', relay);
+  },
+  onOpen: (listener) => {
+    onWanted = listener;
+    if (wanted) listener(wanted);
+    wanted = undefined;
+    return () => {
+      onWanted = undefined;
+    };
   },
 };
 

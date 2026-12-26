@@ -1,13 +1,16 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { call } from '../api';
 import { useApp, useLoad } from '../context';
-import { FailureBanner, Icon, LongList, Loading } from '../ui';
+import { Button, FailureBanner, Icon, LongList, Loading } from '../ui';
 import { size } from '../ui/format';
+import { EnvExamples } from './envExample';
+import { FileVersions } from './restore';
 
 export function PrivateFilesTab({ id }: { id: string }): ReactNode {
   const { t, language } = useApp();
   const { data, failure } = useLoad(() => call('project.privateFiles', { id }));
   const [text, setText] = useState('');
+  const [path, setPath] = useState<string>();
   const found = useMemo(() => {
     const wanted = text.trim().toLowerCase();
     return (data ?? []).filter((file) => file.path.toLowerCase().includes(wanted));
@@ -19,6 +22,7 @@ export function PrivateFilesTab({ id }: { id: string }): ReactNode {
   return (
     <div className="space-y-4">
       <p>{t('privateFiles.intro')}</p>
+      <EnvExamples id={id} />
       <input
         type="search"
         value={text}
@@ -41,9 +45,31 @@ export function PrivateFilesTab({ id }: { id: string }): ReactNode {
               {size(file.size, language)},{' '}
               {t(file.saved ? 'privateFiles.saved' : 'privateFiles.unsaved')}
             </span>
+            <span className="w-32 flex-none text-right">
+              {file.saved && (
+                <Button
+                  look="quiet"
+                  aria-label={`${t('restore.open')} : ${file.path}`}
+                  onClick={() => {
+                    setPath(file.path);
+                  }}
+                >
+                  {t('restore.open')}
+                </Button>
+              )}
+            </span>
           </li>
         )}
       </LongList>
+      {path !== undefined && (
+        <FileVersions
+          id={id}
+          path={path}
+          onClose={() => {
+            setPath(undefined);
+          }}
+        />
+      )}
     </div>
   );
 }

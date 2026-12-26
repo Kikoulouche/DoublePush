@@ -13,6 +13,15 @@ import type { Conflict, ReceiveNotice, ReceiveStep, SideNews } from '../../core/
 import type { PreviewFile, SendStep, SideStatus } from '../../core/sync/send';
 import type { Explanation } from '../../core/projects/explain';
 import type { Backup } from '../../core/storage/backups';
+import { databaseSchema, type DatabaseConfig } from '../../core/database/config';
+import type { EnvDatabase } from '../../core/database/env';
+import type { ExportFile } from '../../core/database/export';
+import type { EnvExample } from '../../core/projects/envExample';
+import type { CommitFile, FileVersion } from '../../core/projects/versions';
+import type { Versions as VersionList } from '../../core/release/versions';
+import type { Release } from '../../services/provider';
+
+export type { Release };
 import {
   automationSchema,
   changeSchema,
@@ -74,6 +83,10 @@ const decision = z.discriminatedUnion('choice', [
 ]);
 export type Decision = z.infer<typeof decision>;
 const conflict = z.strictObject({ id, conflict: fingerprint });
+const filePath = z.string().min(1).max(4000);
+const commit = z.string().regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/);
+const versionName = line(60).min(5);
+const notes = z.string().max(100_000);
 
 export const inputs = {
   'app.start': nothing,
@@ -171,6 +184,8 @@ export const inputs = {
     message: z.string().max(20_000),
     /** Absent: what the settings say. */
     sides: z.enum(['both', 'private', 'public']).optional(),
+    /** After an export that failed: sends all the same, with the previous one if there is one. */
+    withoutDatabase: z.boolean().optional(),
   }),
   'project.retry': byId,
   /** Joins what the other machines sent. Conflicts are decided by calling it again. */
@@ -214,6 +229,58 @@ export const inputs = {
   }),
   'project.remove': z.strictObject({ id, restoreGit: z.boolean() }),
   'project.folder': byId,
+
+  /** What each .env.example could hold: names only. */
+  'project.envExamples': byId,
+  /** `content`: exactly what was shown. */
+  'project.writeEnvExample': z.strictObject({ id, path: filePath, content: z.string() }),
+  'project.commitFiles': z.strictObject({ id, commit }),
+  'project.fileVersions': z.strictObject({ id, path: filePath }),
+  'project.restoreFile': z.strictObject({ id, path: filePath, commit }),
+
+  /** The models that are installed, at the address of the settings. */
+  'ai.models': nothing,
+  /** Proposes a message, from what the public side would receive. */
+  'ai.message': byId,
+  'ai.notes': z.strictObject({ id, notes }),
+
+  /** The containers at work on this machine. */
+  'database.containers': nothing,
+  /** Reads the .env files of the project: only asked once the user agreed. */
+  'project.databaseFromEnv': byId,
+  /** password: null leaves the one that is known. */
+  'project.database': z.strictObject({
+    id,
+    config: databaseSchema.nullable(),
+    password: z.string().max(1000).nullable(),
+  }),
+  'project.databaseView': byId,
+  'project.databaseTables': byId,
+  'project.databaseExport': byId,
+  'project.databaseRestore': z.strictObject({ id, file: filePath, confirmed: line(64) }),
+
+  'project.versions': byId,
+  /** Names the last public commit, on both servers. */
+  'project.createVersion': z.strictObject({ id, name: versionName }),
+  /** Opens the file selector of the system, and checks what was chosen. */
+  'project.chooseAssets': byId,
+  'project.dropAsset': z.strictObject({ id, asset: z.uuid() }),
+  /** Nobody else sees a draft. `vouched`: files that could not be read, checked by the user. */
+  'project.draftRelease': z.strictObject({
+    id,
+    tag: versionName,
+    title: line(200).min(1),
+    notes,
+    vouched: z.array(z.uuid()).max(50),
+  }),
+  'project.publishRelease': z.strictObject({
+    id,
+    release: z.int(),
+    title: line(200).min(1),
+    notes,
+  }),
+  /** Opens the page of a version. */
+  'project.releasePage': z.strictObject({ id, release: z.int() }),
 
   'journal.list': nothing,
   'journal.report': nothing,
@@ -337,6 +404,8 @@ export interface ProjectDetails extends ProjectSummary {
   /** Names this project adds to the forbidden list. */
   forbidden: string[];
   automation: Automation;
+  /** The name of the database exported before each send. */
+  database: string | null;
   /** .git can become again what it was before the project was added. */
   replacedGit: boolean;
   /** What must be dealt with before the public side opens. */
@@ -392,7 +461,45 @@ export interface SendOutcome {
   commands: string[];
   /** A command of the user that failed around the send. */
   commandFailure: { when: 'before' | 'after'; failure: Failure } | null;
+  /** The export of the database failed: nothing was sent, and the user decides. */
+  databaseFailure: Failure | null;
 }
+
+export interface DatabaseView {
+  config: DatabaseConfig | null;
+  /** The keyring has it. */
+  hasPassword: boolean;
+  exports: ExportFile[];
+}
+
+/** A file to be attached to a version. */
+export interface AssetView {
+  id: string;
+  name: string;
+  size: number;
+  findings: Finding[];
+  /** Part of it could not be read: the user must vouch for it. */
+  opaque: boolean;
+}
+
+export interface VersionsView extends Omit<VersionList, 'changes'> {
+  /** The changes since the last version, ready to be edited. */
+  notes: string;
+  /** The service that can hold a page for each version. null: only the tag is made. */
+  service: 'forgejo' | 'github' | null;
+  releases: Release[];
+  /** The service could not be asked. */
+  failure: Failure | null;
+  assets: AssetView[];
+}
+
+export interface TagOutcome {
+  private: SideOutcome;
+  public: SideOutcome;
+  findings: FindingView[];
+}
+
+export type ReleaseOutcome = { release: Release } | { findings: FindingView[] };
 
 export interface ToolsView {
   editor: { id: string; name: string }[];
@@ -434,6 +541,13 @@ export interface JournalEntry {
     | 'remove-account'
     | 'files-update'
     | 'remove-backup'
+    | 'write-example'
+    | 'restore-file'
+    | 'export-database'
+    | 'restore-database'
+    | 'create-version'
+    | 'draft-release'
+    | 'publish-release'
     | 'create-repository';
   project: string | null;
   /** waiting: conflicts must be decided. */
@@ -513,6 +627,29 @@ export interface Outputs {
   'project.connect': ProjectDetails;
   'project.remove': { kept: string[] };
   'project.folder': null;
+  'project.envExamples': EnvExample[];
+  'project.writeEnvExample': EnvExample[];
+  'project.commitFiles': CommitFile[];
+  'project.fileVersions': FileVersion[];
+  /** Where the file that was replaced is kept. */
+  'project.restoreFile': { backup: string | null };
+  'ai.models': string[];
+  'ai.message': string;
+  'ai.notes': string;
+  'database.containers': { runtime: 'docker' | 'podman'; name: string; image: string }[];
+  'project.databaseFromEnv': EnvDatabase[];
+  'project.database': DatabaseView;
+  'project.databaseView': DatabaseView;
+  'project.databaseTables': string[];
+  'project.databaseExport': DatabaseView;
+  'project.databaseRestore': { backup: string };
+  'project.versions': VersionsView;
+  'project.createVersion': TagOutcome;
+  'project.chooseAssets': AssetView[];
+  'project.dropAsset': AssetView[];
+  'project.draftRelease': ReleaseOutcome;
+  'project.publishRelease': ReleaseOutcome;
+  'project.releasePage': null;
   'journal.list': JournalEntry[];
   'journal.report': string;
   'journal.clear': null;
@@ -520,7 +657,7 @@ export interface Outputs {
 
 export type Answer<M extends Method> = { ok: Outputs[M] } | { failure: Failure };
 
-export type CommandStep = 'running-before' | 'running-after';
+export type CommandStep = 'running-before' | 'running-after' | 'exporting';
 
 /** Progress of a send, or of a reception. */
 export interface StepEvent {
@@ -532,4 +669,6 @@ export interface StepEvent {
 export interface Bridge {
   call(method: string, input: unknown): Promise<unknown>;
   onStep(listener: (event: StepEvent) => void): () => void;
+  /** The user chose a project near the clock, or in a notification. */
+  onOpen(listener: (project: { id: string; name: string }) => void): () => void;
 }

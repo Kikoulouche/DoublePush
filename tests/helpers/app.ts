@@ -34,6 +34,8 @@ export interface AppOptions {
   settings?: object;
   env?: Record<string, string>;
   args?: string[];
+  /** Starts without showing any window: there is no page to drive yet. */
+  windowless?: boolean;
 }
 
 export async function launchApp(options: AppOptions = {}): Promise<TestApp> {
@@ -84,6 +86,7 @@ export async function launchApp(options: AppOptions = {}): Promise<TestApp> {
       args: [...(options.args ?? []), ROOT],
       env,
     });
+    if (options.windowless) return { app, page: undefined as unknown as Page };
     const page = await app.firstWindow();
     page.setDefaultTimeout(10_000);
     return { app, page };
@@ -178,3 +181,9 @@ export async function check(page: Page, name: string): Promise<void> {
   });
   expect(overflow, `${name}: overflow`).toBeLessThanOrEqual(0);
 }
+
+/** The smallest window there can be. */
+export const small = ({ app }: TestApp): Promise<void> =>
+  app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0]?.setSize(720, 520);
+  });

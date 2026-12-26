@@ -41,7 +41,13 @@ try {
   admin('create', ...user, '--email', 'tester@example.invalid', '--must-change-password=false');
   const { status } = spawnSync(
     process.execPath,
-    ['node_modules/vitest/vitest.mjs', 'run', '--config', 'vitest.real.config.ts'],
+    [
+      'node_modules/vitest/vitest.mjs',
+      'run',
+      '--config',
+      'vitest.real.config.ts',
+      'tests/real/forgejo.test.ts',
+    ],
     {
       cwd: fileURLToPath(new URL('..', import.meta.url)),
       stdio: 'inherit',

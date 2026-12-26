@@ -111,3 +111,16 @@ export async function readHistory(project: Project): Promise<HistoryEntry[]> {
     .sort((a, b) => b.time - a.time)
     .map(({ entry }) => entry);
 }
+
+/**
+ * The private commit that holds a public one with its private files, as they were last. Only the
+ * commits made by DoublePush say so: an older one, that both sides share, has no private file.
+ */
+export async function privateCommitFor(
+  { complete }: Project,
+  publicOid: string,
+): Promise<string | undefined> {
+  const head = await complete.head();
+  if (head === undefined) return undefined;
+  return (await log(complete.git, head)).find((commit) => commit.publicOid === publicOid)?.oid;
+}

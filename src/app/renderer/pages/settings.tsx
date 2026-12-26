@@ -4,6 +4,7 @@ import { call } from '../api';
 import { useAction, useApp, useLoad, useShortcut, type PageSection } from '../context';
 import { Button, Dialog, FailureBanner, PageTitle, Section, Tabs } from '../ui';
 import { AccountsSection } from './accounts';
+import { AiSettings } from './aiSettings';
 import { AppearanceSettings } from './appearance';
 import {
   ApplicationSettings,
@@ -23,6 +24,7 @@ const PAGES: Record<PageSection, () => ReactNode> = {
   sending: SendingSettings,
   files: FilesSettings,
   notifications: NotificationSettings,
+  ai: AiSettings,
   security: SecuritySettings,
   application: ApplicationSettings,
   profile: ProfileSettings,

@@ -18,15 +18,16 @@ const MAXIMUM_ANSWER = 20 * 1024 * 1024;
  */
 export class JsonClient {
   private readonly base: URL;
-  private readonly token: string;
+  private readonly token: string | undefined;
   private readonly headers: Record<string, string>;
   private readonly authority: string | undefined;
 
   constructor(options: {
     url: string;
-    token: string;
+    /** None for a program that asks for nothing, such as Ollama. */
+    token?: string;
     /** The value of the Authorization header, before the token. */
-    scheme: 'token' | 'Bearer';
+    scheme?: 'token' | 'Bearer';
     headers?: Record<string, string>;
     /** Certificate of an internal authority (PEM), added to the usual ones. */
     authority?: string | undefined;
@@ -41,7 +42,7 @@ export class JsonClient {
       !(this.base.protocol === 'http:' && options.allowInsecure)
     )
       throw new DoublePushError('insecure-url', 'HTTPS is required.');
-    if (!/^[\x21-\x7e]+$/.test(options.token))
+    if (options.token !== undefined && !/^[\x21-\x7e]+$/.test(options.token))
       throw new DoublePushError('authentication-failed', 'The token is empty or invalid.');
     this.token = options.token;
     this.authority = options.authority;
@@ -49,16 +50,50 @@ export class JsonClient {
       Accept: 'application/json',
       'User-Agent': 'DoublePush',
       ...options.headers,
-      Authorization: `${options.scheme} ${options.token}`,
+      ...(options.token === undefined
+        ? {}
+        : { Authorization: `${options.scheme ?? 'Bearer'} ${options.token}` }),
     };
   }
 
-  request(method: 'GET' | 'POST', path: string, body?: unknown): Promise<HttpResponse> {
+  request(
+    method: 'GET' | 'POST' | 'PATCH',
+    path: string,
+    body?: unknown,
+    options: { signal?: AbortSignal | undefined; seconds?: number } = {},
+  ): Promise<HttpResponse> {
+    const { signal, seconds = 30 } = options;
+    const content = body === undefined ? undefined : Buffer.from(JSON.stringify(body));
+    return this.send(method, path, { content, type: 'application/json', signal, seconds });
+  }
+
+  /** Sends the bytes of a file. */
+  upload(
+    path: string,
+    file: { content: Buffer; type: string; signal?: AbortSignal | undefined },
+  ): Promise<HttpResponse> {
+    return this.send('POST', path, { ...file, seconds: 600 });
+  }
+
+  private send(
+    method: string,
+    path: string,
+    options: {
+      content: Buffer | undefined;
+      type: string;
+      signal?: AbortSignal | undefined;
+      seconds: number;
+    },
+  ): Promise<HttpResponse> {
+    const { content, type, signal, seconds } = options;
     const url = new URL(this.base.href.replace(/\/+$/, '') + path);
-    const content = body === undefined ? undefined : JSON.stringify(body);
     const secure = url.protocol === 'https:';
     return new Promise((resolve, reject) => {
       const fail = (error: Error): void => {
+        if (signal?.aborted) {
+          reject(new DoublePushError('aborted', 'The operation was cancelled.'));
+          return;
+        }
         const refused =
           'code' in error && /CERT|SELF_SIGNED|UNABLE_TO_|ERR_TLS/.test(String(error.code));
         reject(
@@ -77,11 +112,14 @@ export class JsonClient {
             ...(content === undefined
               ? {}
               : {
-                  'Content-Type': 'application/json',
-                  'Content-Length': Buffer.byteLength(content),
+                  'Content-Type': type,
+                  'Content-Length': content.length,
                 }),
           },
-          signal: AbortSignal.timeout(30_000),
+          signal: AbortSignal.any([
+            AbortSignal.timeout(seconds * 1000),
+            ...(signal ? [signal] : []),
+          ]),
           ...(secure ? { ca: this.authorities() } : {}),
         },
         (response) => {
@@ -118,7 +156,7 @@ export class JsonClient {
 
   /** Forgejo repeats a refused token in its error message. */
   clean(text: string): string {
-    return text.replaceAll(this.token, MASK).slice(0, 500);
+    return (this.token === undefined ? text : text.replaceAll(this.token, MASK)).slice(0, 500);
   }
 
   /** The error an unexpected answer stands for. */

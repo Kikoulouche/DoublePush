@@ -293,6 +293,7 @@ export function Dialog({
   confirm,
   look = 'main',
   busy = false,
+  ready = true,
   onConfirm,
   onClose,
 }: {
@@ -301,6 +302,8 @@ export function Dialog({
   confirm: string;
   look?: 'main' | 'danger';
   busy?: boolean;
+  /** false: something must be chosen or typed first. */
+  ready?: boolean;
   onConfirm: () => void;
   onClose: () => void;
 }): ReactNode {
@@ -333,7 +336,7 @@ export function Dialog({
         <Button onClick={onClose} autoFocus>
           {t('common.cancel')}
         </Button>
-        <Button look={look} busy={busy} onClick={onConfirm}>
+        <Button look={look} busy={busy} disabled={!ready} onClick={onConfirm}>
           {confirm}
         </Button>
       </div>

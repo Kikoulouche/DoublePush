@@ -47,6 +47,7 @@ import {
   removeOldBackups,
 } from '../../core/storage/backups';
 import { projectStore } from '../../core/storage/projectStore';
+import { commitTimes, waitingSince } from '../../core/projects/waiting';
 import { privateDirectory, writeAtomic } from '../../core/storage/files';
 import { publicPushUrl } from '../../core/sync/push';
 import {
@@ -117,6 +118,10 @@ import {
   settingsFor,
   type NOTIFIED,
 } from '../shared/settings';
+import { quickMessage } from '../shared/message';
+import { featureHandlers, type FeatureMethod } from './features';
+import { exportBeforeSend, forgetDatabase } from './features/database';
+import type { Handlers, Host } from './features/host';
 import { Journal } from './journal';
 import { SettingsFile } from './settings';
 
@@ -131,6 +136,8 @@ export interface Desktop {
   openText(file: string): Promise<void>;
   openLink(url: string): Promise<void>;
   chooseProgram(): Promise<string | undefined>;
+  /** Files to attach to a version. Empty: the user gave up. */
+  chooseFiles(start: string): Promise<string[]>;
   /** Starts a program that goes on without DoublePush. */
   start(program: Program, cwd: string): Promise<void>;
   /** Content of a small JSON file chosen by the user. */
@@ -140,7 +147,7 @@ export interface Desktop {
   /** The user is looking at the application: it tells things by itself. */
   isFocused(): boolean;
   /** false: this system does not show notifications. */
-  notify(title: string, text: string): boolean;
+  notify(title: string, text: string, project?: { id: string; name: string }): boolean;
 }
 
 export interface ServiceOptions {
@@ -155,10 +162,10 @@ export interface ServiceOptions {
   systemLanguage: 'fr' | 'en';
   desktop: Desktop;
   onStep(event: StepEvent): void;
+  /** Something changed in the list of projects, as it was last seen. */
+  onProjects?(projects: ProjectSummary[]): void;
   accounts?: (secrets: SecretStore) => Accounts;
 }
-
-type Handlers = { [M in Method]: (input: Input<M>) => Promise<Outputs[M]> };
 
 interface Draft {
   analysis: Analysis;
@@ -187,7 +194,15 @@ const MAXIMUM_EDITED = 4 * 1024 * 1024;
 interface Sent {
   result: SendResult;
   commandFailure: SendOutcome['commandFailure'];
+  databaseFailure: Failure | null;
 }
+
+const nothingSent = (): SendResult => ({
+  private: { status: 'skipped' },
+  public: { status: 'skipped' },
+  skipped: [],
+  excluded: [],
+});
 
 type Remembered = Partial<Record<Side, SideView>>;
 
@@ -214,6 +229,11 @@ export class Service {
   private readonly shown = new Map<string, ProjectDetails>();
   private readonly findings = new Map<string, Map<string, Finding>>();
   private readonly exposed = new Map<string, Finding[]>();
+  /** What is shown near the clock. */
+  private readonly known = new Map<string, ProjectSummary>();
+  private readonly waiting = new Map<string, number>();
+  private readonly reminded = new Map<string, number>();
+  private readonly handlers: Handlers;
 
   constructor(options: ServiceOptions) {
     this.options = options;
@@ -234,10 +254,45 @@ export class Service {
     this.journal = new Journal(dataDirectory);
     this.accounts = options.accounts?.(watched) ?? new Accounts(configDirectory, watched);
     this.context = { dataDirectory, deny: new DenyList(), runner };
+    this.handlers = { ...this.own, ...featureHandlers(this.host(watched)) };
     // Before anything else: folders left half changed by a crash come back as they were.
     this.restored = this.recoverAll();
     // Whoever needs it waits for it, and gets the error.
     this.restored.catch(() => undefined);
+  }
+
+  /** What the functions of "features" may use. */
+  private host(secrets: SecretStore): Host {
+    return {
+      settings: this.settings,
+      secrets,
+      accounts: this.accounts,
+      desktop: this.options.desktop,
+      record: (id) => this.record(id),
+      open: (id) => this.open(id),
+      exclusive: (id, operation) => this.exclusive(id, operation),
+      lasting: (id, operation) => this.lasting(id, operation),
+      journaled: (action, project, operation, describe) =>
+        this.journaled(action, project, operation, describe),
+      servers: (project) => this.servers(project),
+      identities: (project) => this.identities(project),
+      view: (project, findings) => this.view(project, findings),
+      outcome: (side) => this.outcome(side),
+      failure: (error) => this.failure(error),
+      text: (key) => this.text(key),
+      language: () => this.language(),
+    };
+  }
+
+  private async lasting<T>(id: string, operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    if (this.sends.has(id)) throw new DoublePushError('locked', 'An operation is in progress.');
+    const control = new AbortController();
+    this.sends.set(id, control);
+    try {
+      return await this.exclusive(id, () => operation(control.signal));
+    } finally {
+      this.sends.delete(id);
+    }
   }
 
   private async recoverAll(): Promise<string[]> {
@@ -413,7 +468,8 @@ export class Service {
 
   private async details(project: Project): Promise<ProjectDetails> {
     const { record, repo, complete, store } = project;
-    const { groups, automation } = await this.settings.read();
+    const settings = await this.settings.read();
+    const { groups, automation, databases } = settings;
     const preview: Preview = await previewSend(project);
     const last = await lastSend(project);
     const failed = last?.failed ?? [];
@@ -423,12 +479,14 @@ export class Service {
     const privateTip = await sentTip(complete.git, REMOTE, await complete.branch());
     const privateHead = await complete.head();
     const privateUnsent = await unsentCommits(complete.git, privateHead, privateTip);
+    const times = await commitTimes(complete.git, privateUnsent);
     let publicSide: SideView | null = null;
     let publicUrl: string | null = null;
     if (record.publicRemote !== null) {
       publicUrl = redactUrls(await publicPushUrl(repo, record.publicRemote));
       const tip = await sentTip(repo.git, record.publicRemote, branch);
       const unsent = await unsentCommits(repo.git, await repo.head(), tip);
+      times.push(...(await commitTimes(repo.git, unsent)));
       publicSide = this.sideView({
         failed: failed.includes('public'),
         toSend: (preview.public?.length ?? 0) > 0 || unsent.size > 0,
@@ -438,6 +496,9 @@ export class Service {
       });
     }
     const changed = [...preview.private, ...(preview.public ?? [])].map((file) => file.path);
+    const since = await waitingSince(project, changed, { times, lastSend: last?.at ?? null });
+    if (since === undefined) this.waiting.delete(record.id);
+    else this.waiting.set(record.id, since);
 
     const details: ProjectDetails = {
       id: record.id,
@@ -472,11 +533,13 @@ export class Service {
       exclusions: record.exclusions,
       forbidden: record.forbidden,
       automation: automation[record.id] ?? NO_AUTOMATION,
+      database: databases[record.id]?.database ?? null,
       replacedGit: record.undo.replacedGit,
       exposedFindings: record.hold === null ? [] : await this.exposedIn(project),
       accepted: [...(await Allowances.load(store.allowances)).list()],
     };
     this.shown.set(record.id, details);
+    this.tell(toSummary(details));
     return details;
   }
 
@@ -498,9 +561,14 @@ export class Service {
     return exposed;
   }
 
+  private tell(project: ProjectSummary): void {
+    this.known.set(project.id, project);
+    this.options.onProjects?.([...this.known.values()]);
+  }
+
   private async unavailable(record: ProjectRecord, error: unknown): Promise<ProjectSummary> {
     const unknown: SideView = { state: 'offline', failure: null };
-    return {
+    const summary: ProjectSummary = {
       id: record.id,
       name: record.name,
       root: record.root,
@@ -514,6 +582,8 @@ export class Service {
       exposed: record.hold !== null,
       busy: false,
     };
+    this.tell(summary);
+    return summary;
   }
 
   private async summary(record: ProjectRecord): Promise<ProjectSummary> {
@@ -564,7 +634,12 @@ export class Service {
   /** The commands the user typed for this project, then the send, then the other commands. */
   private async sendWithCommands(
     project: Project,
-    options: { message: string; sides: 'both' | Side | undefined; signal: AbortSignal },
+    options: {
+      message: string;
+      sides: 'both' | Side | undefined;
+      withoutDatabase: boolean;
+      signal: AbortSignal;
+    },
   ): Promise<Sent> {
     const { id, root, publicRemote } = project.record;
     const { message, signal } = options;
@@ -592,14 +667,19 @@ export class Service {
     const refused = commandFailure !== null && sides.includes('public') && publicRemote !== null;
     // Whatever was being checked is not known to be good: only the backup leaves.
     if (commandFailure !== null) sides = sides.filter((side) => side === 'private');
+    if (settings.databases[id] && sides.includes('private') && !options.withoutDatabase)
+      try {
+        this.options.onStep({ id, step: 'exporting' });
+        await exportBeforeSend(this.host(this.options.secrets), current, signal);
+      } catch (error) {
+        const databaseFailure = this.failure(error);
+        if (databaseFailure.code === 'aborted') throw error;
+        // The previous export is still there. The user decides whether to go on without a new one.
+        return { result: nothingSent(), commandFailure, databaseFailure };
+      }
     const result: SendResult =
       sides.length === 0
-        ? {
-            private: { status: 'skipped' },
-            public: { status: 'skipped' },
-            skipped: [],
-            excluded: [],
-          }
+        ? nothingSent()
         : await sendAll(current, await this.servers(current), {
             message,
             sides,
@@ -617,7 +697,7 @@ export class Service {
     const isGood = !states.some((status) => isBad(status));
     if (commandFailure === null && isGood && states.includes('sent'))
       commandFailure = await run('after');
-    return { result, commandFailure };
+    return { result, commandFailure, databaseFailure: null };
   }
 
   // --- Notifications ------------------------------------------------------------------------
@@ -633,10 +713,47 @@ export class Service {
       const settings = await this.settings.read();
       if (this.options.desktop.isFocused() || isQuiet(settings.quietHours)) return;
       if (settingsFor(settings, id).notifications[event])
-        this.options.desktop.notify(name, await this.text(key));
+        this.options.desktop.notify(name, await this.text(key), { id, name });
     } catch {
       // What was done does not depend on it.
     }
+  }
+
+  // --- Near the clock -----------------------------------------------------------------------
+
+  /** Looks at every project again, then reminds of those that have waited for too long. */
+  async watch(now = Date.now()): Promise<void> {
+    await this.restored;
+    for (const { id, name } of await listProjects(this.options.dataDirectory)) {
+      if (this.sends.has(id)) continue;
+      const { failure } = await this.own['project.check']({ id });
+      if (failure === null) await this.remind(id, name, now);
+    }
+  }
+
+  private async remind(id: string, name: string, now: number): Promise<void> {
+    const settings = await this.settings.read();
+    const { reminderHours } = settingsFor(settings, id);
+    const since = this.waiting.get(id);
+    if (reminderHours === null || since === undefined) return;
+    const delay = reminderHours * 3_600_000;
+    if (now - since < delay || now - (this.reminded.get(id) ?? 0) < delay) return;
+    if (this.options.desktop.isFocused() || isQuiet(settings.quietHours, new Date(now))) return;
+    const text = await this.text('notify.reminder');
+    if (this.options.desktop.notify(name, text, { id, name })) this.reminded.set(id, now);
+  }
+
+  /** From the icon near the clock. false: the user wants to see what leaves first. */
+  async quickSend(id: string): Promise<boolean> {
+    const own = settingsFor(await this.settings.read(), id);
+    const summary = this.known.get(id);
+    if (own.preview || !summary) return false;
+    const message = quickMessage(own, summary, await this.text('sending.quick.message'));
+    const answer = await this.call('project.send', { id, message });
+    // Refused or not, the icon must say how the project is now.
+    await this.call('project.summary', { id });
+    if ('failure' in answer) return answer.failure.code === 'locked';
+    return true;
   }
 
   // --- Settings -----------------------------------------------------------------------------
@@ -691,8 +808,9 @@ export class Service {
           name,
           async (commands) => {
             const project = await this.open(id);
-            const { result, commandFailure } = await operation(project, control);
-            this.answers.set(id, this.answersFrom(result));
+            const sent = await operation(project, control);
+            const { result, commandFailure, databaseFailure } = sent;
+            if (databaseFailure === null) this.answers.set(id, this.answersFrom(result));
             return {
               private: this.outcome(result.private),
               public: this.outcome(result.public),
@@ -701,6 +819,7 @@ export class Service {
               excluded: result.excluded,
               commands: commands.map((command) => this.clean(command)),
               commandFailure,
+              databaseFailure,
             } satisfies SendOutcome;
           },
           (result) => {
@@ -708,7 +827,8 @@ export class Service {
             const bad = sides.filter(({ status }) => isBad(status));
             const asked = sides.filter(({ status }) => status !== 'skipped');
             const cancelled = sides.some(({ failure }) => failure?.code === 'aborted');
-            const { commandFailure } = result;
+            const { commandFailure, databaseFailure } = result;
+            if (databaseFailure) return { outcome: 'failed', failure: databaseFailure };
             return {
               outcome: cancelled
                 ? 'cancelled'
@@ -728,7 +848,11 @@ export class Service {
         ),
       );
       const states = [outcome.private.status, outcome.public.status];
-      if (outcome.commandFailure || states.some((status) => isBad(status)))
+      if (
+        outcome.databaseFailure ||
+        outcome.commandFailure ||
+        states.some((status) => isBad(status))
+      )
         await this.notify(id, name, 'problem', 'notify.problem');
       else if (states.includes('sent')) await this.notify(id, name, 'sent', 'notify.sent');
       return outcome;
@@ -903,6 +1027,8 @@ export class Service {
     this.undecided.delete(id);
     for (const map of [this.answers, this.shown, this.findings, this.exposed, this.queues])
       map.delete(id);
+    for (const map of [this.known, this.waiting, this.reminded]) map.delete(id);
+    this.options.onProjects?.([...this.known.values()]);
   };
 
   // --- Adding a project ---------------------------------------------------------------------
@@ -1073,7 +1199,7 @@ export class Service {
 
   // --- Methods ------------------------------------------------------------------------------
 
-  private readonly handlers: Handlers = {
+  private readonly own: Omit<Handlers, FeatureMethod> = {
     'app.start': async () => {
       const { version, systemLanguage, tokens } = this.options;
       const home = os.homedir();
@@ -1461,9 +1587,9 @@ export class Service {
         ? Promise.resolve({ ...shown, busy: true })
         : this.refreshed(id);
     },
-    'project.send': ({ id, message, sides }) =>
+    'project.send': ({ id, message, sides, withoutDatabase = false }) =>
       this.send(id, 'send', (project, { signal }) =>
-        this.sendWithCommands(project, { message, sides, signal }),
+        this.sendWithCommands(project, { message, sides, withoutDatabase, signal }),
       ),
     'project.retry': ({ id }) =>
       this.send(id, 'retry', async (project, { signal }) => ({
@@ -1474,6 +1600,7 @@ export class Service {
           },
         }),
         commandFailure: null,
+        databaseFailure: null,
       })),
     'project.receive': ({ id, decisions }) => this.receive(id, decisions),
     'project.leaveConflicts': ({ id }) =>
@@ -1658,7 +1785,9 @@ export class Service {
         groups: without(settings.groups, id),
         projects: without(settings.projects, id),
         automation: without(settings.automation, id),
+        databases: without(settings.databases, id),
       }));
+      await forgetDatabase(this.options, id);
       return result;
     },
     'project.folder': async ({ id }) => {

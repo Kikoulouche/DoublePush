@@ -4,11 +4,15 @@ import type { Visibility } from '../core/security/visibility';
 import type { JsonClient } from './http';
 import {
   isRepositoryName,
+  releaseSchema,
   repositorySchema,
+  toRelease,
   toRepository,
   type ConnectionTest,
   type CreateRepository,
+  type NewRelease,
   type Provider,
+  type Release,
   type Repository,
   type RepositoryRef,
 } from './provider';
@@ -34,7 +38,7 @@ export abstract class RestProvider implements Provider {
     return answer.data;
   }
 
-  private location({ owner, name }: RepositoryRef): string {
+  protected location({ owner, name }: RepositoryRef): string {
     return `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
   }
 
@@ -79,6 +83,47 @@ export abstract class RestProvider implements Provider {
     if (created.visibility !== (options.private ? 'private' : 'public'))
       throw new DoublePushError('server-error', 'The visibility is not the requested one.');
     return created;
+  }
+
+  async releases(repository: RepositoryRef): Promise<Release[]> {
+    const path = `${this.location(repository)}/releases?per_page=50&limit=50`;
+    const response = await this.client.request('GET', path);
+    if (response.status !== 200) throw this.client.failure(response);
+    return this.read(z.array(releaseSchema), response.body).map(toRelease);
+  }
+
+  async draftRelease(repository: RepositoryRef, release: NewRelease): Promise<Release> {
+    const response = await this.client.request('POST', `${this.location(repository)}/releases`, {
+      tag_name: release.tag,
+      name: release.name,
+      body: release.notes,
+      draft: true,
+      prerelease: release.prerelease,
+    });
+    if (response.status === 409)
+      throw new DoublePushError('release-exists', 'This version already has a page.');
+    if (response.status !== 201) throw this.client.failure(response);
+    const created = toRelease(this.read(releaseSchema, response.body));
+    if (!created.draft)
+      throw new DoublePushError('server-error', 'The server did not make it a draft.');
+    return created;
+  }
+
+  abstract attach(
+    repository: RepositoryRef,
+    release: number,
+    file: { name: string; content: Buffer; signal?: AbortSignal | undefined },
+  ): Promise<void>;
+
+  async publishRelease(
+    repository: RepositoryRef,
+    release: number,
+    { name, notes }: Pick<NewRelease, 'name' | 'notes'>,
+  ): Promise<Release> {
+    const path = `${this.location(repository)}/releases/${release}`;
+    const response = await this.client.request('PATCH', path, { name, body: notes, draft: false });
+    if (response.status !== 200) throw this.client.failure(response);
+    return toRelease(this.read(releaseSchema, response.body));
   }
 
   async readVisibility(repository: RepositoryRef): Promise<Visibility> {

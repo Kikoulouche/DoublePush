@@ -174,7 +174,7 @@ async function publicState(
 
 type WithAccess = <T>(side: Side, operation: (auth: GitAuth) => Promise<T>) => Promise<T>;
 
-const accessTo =
+export const accessTo =
   (servers: Servers): WithAccess =>
   async (side, operation) => {
     const source = side === 'private' ? servers.privateCredentials : servers.publicCredentials;

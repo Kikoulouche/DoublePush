@@ -4,6 +4,7 @@ import { MemorySecretStore } from '../../src/core/credentials/secretStore';
 import { openProject } from '../../src/core/projects/project';
 import { downloadProject, placeProject } from '../../src/core/projects/recover';
 import { addProject } from '../../src/core/projects/setup';
+import { createVersion, isTagOnline } from '../../src/core/release/versions';
 import { retrySend, sendAll, type Servers } from '../../src/core/sync/send';
 import { receiveAll } from '../../src/core/sync/receive';
 import { Accounts } from '../../src/services/accounts';
@@ -137,6 +138,28 @@ describe('a real Forgejo', () => {
     });
     expect(await readFile(`${folder.project}/.env`, 'utf8')).toContain('ELSEWHERE=1');
     expect(await readFile(`${folder.project}/src/app.js`, 'utf8')).toBe('third');
+
+    // A version: its tag on both sides, then its page, first as a draft.
+    const name = 'v1.0.0-beta.1';
+    expect(await createVersion(project, servers(), { name })).toMatchObject({
+      public: { status: 'sent' },
+      private: { status: 'sent' },
+    });
+    expect(await isTagOnline(project, servers(), name)).toBe(true);
+    const repository = { owner: site.owner, name: site.name };
+    const text = { tag: name, name: 'Beta', notes: '- first', prerelease: true };
+    const draft = await provider.draftRelease(repository, text);
+    const asset = { name: 'read me é.txt', content: Buffer.from('hello') };
+    await provider.attach(repository, draft.id, asset);
+    const anonymous = (): Promise<Response> =>
+      fetch(`${url}/api/v1/repos/${site.owner}/${site.name}/releases`);
+    expect(await (await anonymous()).json()).toEqual([]);
+    const [found] = await provider.releases(repository);
+    expect(found).toMatchObject({ draft: true, assets: [{ name: asset.name, size: 5 }] });
+    await provider.publishRelease(repository, draft.id, { name: 'Beta', notes: '- better' });
+    expect(await (await anonymous()).json()).toMatchObject([
+      { tag_name: name, draft: false, prerelease: true, body: '- better' },
+    ]);
   });
 
   it('refuses a wrong token, and says which right is missing', async () => {

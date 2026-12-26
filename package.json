@@ -20,6 +20,7 @@
     "test": "vitest run",
     "test:ui": "sh scripts/virtual-screen.sh node node_modules/vitest/vitest.mjs run --config vitest.ui.config.ts",
     "test:forgejo": "node scripts/test-forgejo.mjs",
+    "test:databases": "node scripts/test-databases.mjs",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test"
   },
   "dependencies": {

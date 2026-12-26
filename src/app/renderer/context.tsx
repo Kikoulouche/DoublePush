@@ -9,12 +9,13 @@ import { failureOf } from './api';
 /** The categories of the settings page. */
 export type PageSection = SectionName | 'accounts' | 'profile';
 
-export type Tab = 'changes' | 'private' | 'history' | 'settings';
+export type Tab = 'changes' | 'private' | 'history' | 'versions' | 'settings';
 
 export type Route =
   | { page: 'projects' }
   | { page: 'add' }
   | { page: 'recover' }
+  | { page: 'group' }
   | {
       page: 'project';
       id: string;

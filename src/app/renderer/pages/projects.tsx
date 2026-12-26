@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ProjectSummary, SideState, SideView } from '../../shared/contract';
-import { conventional, fillTemplate, isConventional } from '../../shared/message';
+import { quickMessage } from '../../shared/message';
 import { settingsFor, type Column } from '../../shared/settings';
 import { call } from '../api';
 import { useApp, useLoad, useShortcut } from '../context';
@@ -131,14 +131,9 @@ export function ProjectsPage(): ReactNode {
 
   /** Without opening the project: only where the user no longer asks for the preview. */
   const send = async (project: ProjectSummary): Promise<void> => {
-    const { id, name, branch, changes } = project;
+    const { id, name } = project;
     const own = settingsFor(settings, id);
-    const template = own.templates[0] ?? t('sending.quick.message');
-    const text = fillTemplate(template, { project: name, branch, files: changes });
-    const message =
-      own.conventional && !isConventional(text)
-        ? conventional({ type: 'chore', scope: '', breaking: false, text })
-        : text;
+    const message = quickMessage(own, project, t('sending.quick.message'));
     replace((data ?? []).map((item) => (item.id === id ? { ...item, busy: true } : item)));
     let isGood = false;
     try {
@@ -146,6 +141,7 @@ export function ProjectsPage(): ReactNode {
       const states = [result.private.status, result.public.status];
       isGood =
         result.commandFailure === null &&
+        result.databaseFailure === null &&
         !states.some((status) => ['failed', 'blocked', 'behind'].includes(status));
     } catch {
       // Told below, and kept in the journal.
@@ -233,6 +229,16 @@ export function ProjectsPage(): ReactNode {
                 <option value="changes">{t('projects.sort.changes')}</option>
               </select>
             </label>
+            {data.length > 1 && (
+              <Button
+                icon="up"
+                onClick={() => {
+                  go({ page: 'group' });
+                }}
+              >
+                {t('group.title')}
+              </Button>
+            )}
             <Button icon="refresh" shortcut="refresh" busy={loading} onClick={reload}>
               {t('common.refresh')}
             </Button>

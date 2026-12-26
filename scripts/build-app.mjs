@@ -1,4 +1,4 @@
-import { copyFile, mkdir } from 'node:fs/promises';
+import { copyFile, cp, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { build as buildPage } from 'vite';
@@ -34,4 +34,5 @@ await Promise.all([
   }),
   buildPage({ configFile: at('vite.config.ts'), logLevel: 'warn' }),
   copyFile(at('charte/png/icone-256.png'), at('out/icon.png')),
+  cp(at('charte/tray'), at('out/tray'), { recursive: true }),
 ]);

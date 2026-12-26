@@ -66,6 +66,8 @@ export function ChangesTab({
   const [result, setResult] = useState<SendOutcome>();
   const sending = useAction();
   const fixing = useAction();
+  const writing = useAction();
+  const exporting = useAction();
 
   useEffect(
     () =>
@@ -96,8 +98,11 @@ export function ChangesTab({
         const outcome = await operation();
         setResult(outcome);
         const wrong = ['failed', 'behind', 'blocked'];
-        if (![outcome.private, outcome.public].some(({ status }) => wrong.includes(status)))
-          setMessage('');
+        const isBad = [outcome.private, outcome.public].some(({ status }) =>
+          wrong.includes(status),
+        );
+        // Nothing was recorded without the database: the message is still to be used.
+        if (!isBad && outcome.databaseFailure === null) setMessage('');
       } finally {
         onReload();
       }
@@ -153,10 +158,31 @@ export function ChangesTab({
     canSend,
   );
 
+  const deliver = (withoutDatabase: boolean): void => {
+    // Without a new file no version is recorded, so there is nothing to describe.
+    if (!waiting) return;
+    const text = message.trim();
+    if (!nothingNew && text === '') {
+      setMissing(true);
+      return;
+    }
+    if (own.conventional && !isScope(scope)) return;
+    const full =
+      text === '' || !own.conventional || isConventional(text)
+        ? text || 'Update'
+        : conventional({ type, scope, breaking, text });
+    const target = project.public ? sides : 'private';
+    send(
+      () => call('project.send', { id, message: full, sides: target, withoutDatabase }),
+      automation.before.length > 0 ? 'running-before' : 'contacting',
+    );
+  };
+  const { database } = project;
+
   return (
     <div className="space-y-6">
       {project.exposed && <Exposed project={project} onChange={onChange} />}
-      <FailureBanner failure={fixing.failure} />
+      <FailureBanner failure={fixing.failure ?? exporting.failure} />
       {(findings.length > 0 || project.checkFailure) && (
         <Banner tone="danger" title={t('blocked.title')}>
           <p>{t(findings.length > 0 ? 'blocked.text' : 'blocked.checkFailed')}</p>
@@ -192,7 +218,32 @@ export function ChangesTab({
         />
       )}
       {received && <Received outcome={received} />}
-      {result && (result.commandFailure || !(good && isOld)) && <Result result={result} />}
+      {result?.databaseFailure && !working && (
+        <FailureBanner
+          failure={result.databaseFailure}
+          actions={
+            <>
+              <Button
+                onClick={() => {
+                  deliver(true);
+                }}
+              >
+                {t('db.without')}
+              </Button>
+              <Button
+                onClick={() => {
+                  deliver(false);
+                }}
+              >
+                {t('common.tryAgain')}
+              </Button>
+            </>
+          }
+        />
+      )}
+      {result && result.databaseFailure === null && (result.commandFailure || !(good && isOld)) && (
+        <Result result={result} />
+      )}
       <FailureBanner failure={sending.failure} />
 
       <div className="grid gap-4 min-[860px]:grid-cols-2">
@@ -235,7 +286,8 @@ export function ChangesTab({
                   (item) =>
                     (project.public !== null || item !== 'sending-public') &&
                     (automation.before.length > 0 || item !== 'running-before') &&
-                    (automation.after.length > 0 || item !== 'running-after'),
+                    (automation.after.length > 0 || item !== 'running-after') &&
+                    (database !== null || item !== 'exporting'),
                 )
           }
           cancelling={cancelling}
@@ -251,23 +303,7 @@ export function ChangesTab({
             className="space-y-4"
             onSubmit={(event) => {
               event.preventDefault();
-              // Without a new file no version is recorded, so there is nothing to describe.
-              if (!waiting) return;
-              const text = message.trim();
-              if (!nothingNew && text === '') {
-                setMissing(true);
-                return;
-              }
-              if (own.conventional && !isScope(scope)) return;
-              const full =
-                text === '' || !own.conventional || isConventional(text)
-                  ? text || 'Update'
-                  : conventional({ type, scope, breaking, text });
-              const target = project.public ? sides : 'private';
-              send(
-                () => call('project.send', { id, message: full, sides: target }),
-                automation.before.length > 0 ? 'running-before' : 'contacting',
-              );
+              deliver(false);
             }}
           >
             {nothingNew ? (
@@ -361,7 +397,39 @@ export function ChangesTab({
                     />
                   )}
                 </Field>
+                {settings.ai.enabled && (preview.public?.length ?? 0) > 0 && (
+                  <div className="space-y-3">
+                    <FailureBanner failure={writing.failure} />
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Button
+                        busy={writing.busy}
+                        disabled={findings.length > 0 || project.exposed}
+                        onClick={() => {
+                          writing.run(async () => {
+                            setMessage(await call('ai.message', { id }));
+                            setMissing(false);
+                          });
+                        }}
+                      >
+                        {t('ai.message')}
+                      </Button>
+                      {writing.busy && (
+                        <Button
+                          onClick={() => {
+                            void call('project.cancel', { id });
+                          }}
+                        >
+                          {t('common.cancel')}
+                        </Button>
+                      )}
+                      <span className="text-[0.93rem] text-soft">{t('ai.message.help')}</span>
+                    </div>
+                  </div>
+                )}
               </>
+            )}
+            {waiting && database !== null && sides !== 'public' && (
+              <p className="text-soft">{t('db.before', { name: database })}</p>
             )}
             {waiting && project.public && (
               <Field
@@ -402,6 +470,20 @@ export function ChangesTab({
                   }}
                 >
                   {t('changes.retry')}
+                </Button>
+              )}
+              {!waiting && database !== null && (
+                // Nobody knows whether its data changed: the export will tell.
+                <Button
+                  onClick={() => {
+                    exporting.run(async () => {
+                      await call('project.databaseExport', { id });
+                      onReload();
+                    });
+                  }}
+                  busy={exporting.busy}
+                >
+                  {t('db.exportThis', { name: database })}
                 </Button>
               )}
               {!behind && (
@@ -510,6 +592,7 @@ function Lane({
 
 const SENDING: readonly Step[] = [
   'running-before',
+  'exporting',
   'contacting',
   'committing',
   'sending-private',

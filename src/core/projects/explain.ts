@@ -2,6 +2,7 @@ import path from 'node:path';
 import { splitNul } from '../git/run';
 import { DoublePushError } from '../errors';
 import { isInside } from '../storage/files';
+import { isExport } from '../database/place';
 import type { Project } from './project';
 
 /** Where a file goes, and what decides it. It does not have to exist. */
@@ -86,9 +87,10 @@ export async function explainFile(project: Project, file: string): Promise<Expla
   }
 
   let privateSide: Explanation['private'] = { goes: true, reason: 'everything', rule: null };
-  if (segments[0] === '.doublepush')
-    privateSide = { goes: false, reason: 'own-folder', rule: null };
-  else if ((await complete.excludedAmong([name], record.exclusions)).size > 0) {
+  if (segments[0] === '.doublepush') {
+    // Exports are saved whatever the exclusions say.
+    if (!isExport(name)) privateSide = { goes: false, reason: 'own-folder', rule: null };
+  } else if ((await complete.excludedAmong([name], record.exclusions)).size > 0) {
     // Tried one by one, from the end: in Git, the last rule that matches decides.
     let rule: string | null = null;
     for (const line of record.exclusions.toReversed())

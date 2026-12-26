@@ -43,7 +43,18 @@ export type ErrorCode =
   | 'command-failed'
   | 'values-locked'
   | 'program-missing'
-  | 'invalid-file';
+  | 'invalid-file'
+  | 'file-in-the-way'
+  | 'database-failed'
+  | 'database-too-large'
+  | 'ai-unreachable'
+  | 'ai-model-missing'
+  | 'ai-remote'
+  | 'ai-nothing'
+  | 'ai-failed'
+  | 'tag-exists'
+  | 'release-unsent'
+  | 'release-exists';
 
 /** An error the interface can translate: the code is stable, the message is for developers. */
 export class DoublePushError extends Error {

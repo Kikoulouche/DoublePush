@@ -24,11 +24,24 @@ export interface Forge {
   folder(name?: string): string;
   repositoryUrl(name?: string): string;
   create(name: string, isPrivate: boolean): Promise<void>;
+  /** The versions published on the service, drafts included. */
+  releases: FakeRelease[];
   /** Every request received: method, path, status. */
   requests: string[];
   scopes: string | undefined;
   /** While true, connections are cut. */
   down: boolean;
+}
+
+export interface FakeRelease {
+  id: number;
+  tag_name: string;
+  name: string;
+  body: string;
+  draft: boolean;
+  prerelease: boolean;
+  html_url: string;
+  assets: { name: string; size: number; content: string }[];
 }
 
 const readBody = async (request: IncomingMessage): Promise<Buffer> => {
@@ -129,9 +142,47 @@ export async function startForge(
       await forge.create(wanted.name, wanted.private);
       return { status: 201, body: describe(wanted.name) };
     }
+    const release = new RegExp(`^/repos/${OWNER}/([^/]+)/releases(?:/(\\d+)(/assets)?)?$`).exec(
+      location,
+    );
+    if (release) return answerRelease(request, url, release);
     const name = new RegExp(`^/repos/${OWNER}/([^/]+)$`).exec(location)?.[1] ?? '';
     if (repositories.has(name)) return { status: 200, body: describe(name) };
     return { status: 404, body: { message: 'Not Found' } };
+  };
+
+  /** The part that Forgejo and GitHub have in common, and how each one receives a file. */
+  const answerRelease = async (
+    request: IncomingMessage,
+    url: URL,
+    [, name = '', id, assets]: RegExpExecArray,
+  ): Promise<{ status: number; body: unknown }> => {
+    if (id === undefined && request.method === 'GET') return { status: 200, body: forge.releases };
+    const body = await readBody(request);
+    if (id === undefined) {
+      const wanted = JSON.parse(body.toString()) as FakeRelease;
+      const at = forge.releases.length + 1;
+      const page = `${forge.url}/${OWNER}/${name}/releases/${at}`;
+      const made = { ...wanted, id: at, html_url: page, assets: [] };
+      forge.releases.unshift(made);
+      return { status: 201, body: made };
+    }
+    const found = forge.releases.find((item) => item.id === Number(id));
+    if (!found) return { status: 404, body: {} };
+    if (assets === undefined) {
+      Object.assign(found, JSON.parse(body.toString()));
+      return { status: 200, body: found };
+    }
+    let content = body.toString('latin1');
+    if (kind !== 'github') {
+      const [, boundary = ''] = /boundary=(.*)$/.exec(request.headers['content-type'] ?? '') ?? [];
+      const part = content.split(`--${boundary}`)[1] ?? '';
+      if (!part.includes('name="attachment"')) return { status: 400, body: {} };
+      content = part.slice(part.indexOf('\r\n\r\n') + 4, -2);
+    }
+    const asset = { name: url.searchParams.get('name') ?? '', size: content.length, content };
+    found.assets.push(asset);
+    return { status: 201, body: asset };
   };
 
   const answer = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
@@ -185,6 +236,7 @@ export async function startForge(
   const forge: Forge = {
     url,
     token,
+    releases: [],
     requests: [],
     scopes: undefined,
     down: false,

@@ -28,7 +28,7 @@ export function runChild(
   folder: Folder,
   from: string,
   n: number,
-  operation: { send?: string; receive?: string; recover?: unknown } = {},
+  operation: { send?: string; receive?: string; recover?: unknown; version?: string } = {},
 ): Promise<number | undefined> {
   const options = {
     folder: folder.project,

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isForbiddenPattern } from '../../core/security/denylist';
+import { databaseSchema } from '../../core/database/config';
 import { COLUMNS, DEFAULTS } from './settings';
 import { areShortcutsValid, SHORTCUT_ACTIONS, type ShortcutAction } from './shortcuts';
 import { COLORS, type ColorName } from './theme';
@@ -78,10 +79,29 @@ const projectShape = {
   notifications,
   /** Name and e-mail of the commits. null: what Git is configured with. */
   identity: identitySchema.nullable(),
+  /** Tells that work has waited for so many hours. null: never. */
+  reminderHours: z.number().int().min(1).max(720).nullable(),
 };
 export const overridesSchema = z.strictObject(projectShape).partial();
 export type ProjectChoices = z.infer<z.ZodObject<typeof projectShape>>;
 export type Overrides = z.infer<typeof overridesSchema>;
+
+/** Messages proposed by a model of Ollama. Off until the user turns it on. */
+export const aiSchema = z.strictObject({
+  enabled: z.boolean(),
+  url: line(300).regex(/^https?:\/\/[^\s/@]+(?:\/[^\s@?#]*)?$/),
+  /** Empty: none was chosen. */
+  model: line(200),
+  /** interface: the language of the application. */
+  language: z.enum(['interface', 'fr', 'en']),
+  style: z.enum(['conventional', 'simple', 'detailed']),
+  instructions: z.string().max(2000),
+  /** In seconds. */
+  timeout: z.number().int().min(10).max(600),
+  /** The address of another machine the user agreed to send the code to. */
+  accepted: line(300).nullable(),
+});
+export type AiSettings = z.infer<typeof aiSchema>;
 
 /** What the page can change directly. */
 const globalShape = {
@@ -111,6 +131,12 @@ const globalShape = {
   quietHours: z.strictObject({ from: time, to: time }).nullable(),
   /** The values of the .env files can no longer be displayed. */
   valuesLocked: z.boolean(),
+  /** The icon near the clock. */
+  tray: z.boolean(),
+  /** Closing the window leaves the application near the clock. */
+  closeToTray: z.boolean(),
+  launchAtLogin: z.boolean(),
+  ai: aiSchema,
   /** In days. null: backups are kept until the user deletes them. */
   backupDays: z.number().int().min(7).max(3650).nullable(),
   /** The first-run assistant went to its end. */
@@ -142,6 +168,8 @@ const guardedShape = {
   projects: z.record(z.string(), overridesSchema),
   /** Typed on this machine, and never read from a file that comes from elsewhere. */
   automation: z.record(z.string(), automationSchema),
+  /** How to export the database of each project, from this machine. No password is in it. */
+  databases: z.record(z.string(), databaseSchema),
 };
 
 const strict = z.strictObject({ version: z.literal(1), ...globalShape, ...guardedShape });
@@ -163,7 +191,8 @@ export type SettingsChange = z.infer<typeof changeSchema>;
 
 /**
  * An exported file holds neither accounts nor tokens, nor anything about this very machine:
- * its projects, its folders, its programs, its backups, and the commands it runs.
+ * its projects, its folders, its programs, its backups, its databases, where its AI is, and the
+ * commands it runs.
  */
 const profileShape = {
   language: globalShape.language,
@@ -188,7 +217,8 @@ const profileShape = {
 const profileSchema = z.strictObject({
   doublepush: z.literal('settings'),
   version: z.literal(1),
-  settings: z.strictObject(profileShape),
+  /** A file from another version may lack some of them. */
+  settings: z.strictObject(profileShape).partial(),
 });
 export type Profile = z.infer<typeof profileSchema>['settings'];
 const PROFILE_KEYS = Object.keys(profileShape) as (keyof Profile)[];
@@ -210,10 +240,11 @@ export function parseProfile(text: string): Profile | undefined {
 
 /** A file may come from anyone: it can add protections, and never take one away. */
 export function applyProfile(settings: Settings, profile: Profile): Settings {
+  const given = Object.entries(profile).filter(([, value]) => value !== undefined);
   return {
     ...settings,
-    ...profile,
-    forbidden: [...new Set([...settings.forbidden, ...profile.forbidden])],
-    valuesLocked: settings.valuesLocked || profile.valuesLocked,
+    ...(Object.fromEntries(given) as Partial<Settings>),
+    forbidden: [...new Set([...settings.forbidden, ...(profile.forbidden ?? [])])],
+    valuesLocked: settings.valuesLocked || profile.valuesLocked === true,
   };
 }

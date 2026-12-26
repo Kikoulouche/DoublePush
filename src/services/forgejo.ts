@@ -1,7 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { RestProvider } from './api';
 import { JsonClient } from './http';
-import type { ConnectionTest } from './provider';
+import type { ConnectionTest, RepositoryRef } from './provider';
 
 export interface ForgejoOptions {
   url: string;
@@ -26,6 +27,26 @@ export class ForgejoProvider extends RestProvider {
 
   gitUsername(login: string): string {
     return login;
+  }
+
+  /** As a web form would: Gitea does not know any other way. */
+  async attach(
+    repository: RepositoryRef,
+    release: number,
+    file: { name: string; content: Buffer; signal?: AbortSignal | undefined },
+  ): Promise<void> {
+    const boundary = `doublepush-${randomUUID()}`;
+    const head =
+      `--${boundary}\r\nContent-Disposition: form-data; name="attachment"; filename="file"\r\n` +
+      'Content-Type: application/octet-stream\r\n\r\n';
+    const parts = [Buffer.from(head), file.content, Buffer.from(`\r\n--${boundary}--\r\n`)];
+    const path = `${this.location(repository)}/releases/${release}/assets`;
+    const response = await this.client.upload(`${path}?name=${encodeURIComponent(file.name)}`, {
+      content: Buffer.concat(parts),
+      type: `multipart/form-data; boundary=${boundary}`,
+      signal: file.signal,
+    });
+    if (response.status !== 201) throw this.client.failure(response);
   }
 
   protected page(number: number): string {

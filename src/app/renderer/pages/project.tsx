@@ -7,6 +7,7 @@ import { HistoryTab } from './history';
 import { PrivateFilesTab } from './privateFiles';
 import { ProjectSettingsTab, Removal } from './projectSettings';
 import { SideStatus } from './projects';
+import { VersionsTab } from './versions';
 import { Installers } from './receive';
 
 export function ProjectPage({
@@ -137,6 +138,9 @@ export function ProjectPage({
               { id: 'changes', label: t('project.tab.changes') },
               { id: 'private', label: t('project.tab.private') },
               { id: 'history', label: t('project.tab.history') },
+              ...(data.public === null
+                ? []
+                : [{ id: 'versions' as const, label: t('project.tab.versions') }]),
               { id: 'settings', label: t('project.tab.settings') },
             ]}
           >
@@ -145,6 +149,7 @@ export function ProjectPage({
             )}
             {tab === 'private' && <PrivateFilesTab id={id} />}
             {tab === 'history' && <HistoryTab id={id} hasPublic={data.public !== null} />}
+            {tab === 'versions' && data.public !== null && <VersionsTab project={data} />}
             {tab === 'settings' && <ProjectSettingsTab project={data} onChange={replace} />}
           </Tabs>
         </>

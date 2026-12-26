@@ -94,7 +94,7 @@ Chaque choix non imposé par le cahier des charges est noté ici, avec sa raison
 - **Le journal garde 300 opérations**, sans secret. « Copier le rapport » retire aussi les noms de projets, les chemins et les adresses.
 - **Les listes longues s'affichent par morceaux**, pour rester fluides.
 - **Tests de la vraie fenêtre** : Vitest et `playwright-core`, pour partager les outils des autres tests. Sous Linux, `scripts/virtual-screen.sh` les fait tourner sur un écran et un bus privés : ni le bureau ni le trousseau de l'utilisateur ne sont touchés.
-- **Pas encore affiché, car pas encore fait** : lancement avec le système, icône près de l'horloge, rappels et versions (phase 7), canal de mise à jour (phase 8).
+- **Pas encore affiché, car pas encore fait** : canal de mise à jour (phase 8).
 
 ## Personnalisation
 
@@ -111,6 +111,38 @@ Chaque choix non imposé par le cahier des charges est noté ici, avec sa raison
 - **Éditeur et terminal** : pris dans une liste connue ou choisis dans la fenêtre du système. La page ne peut pas nommer un programme.
 - **Notifications** : seulement quand la fenêtre n'est pas au premier plan, avec le nom du projet et rien d'autre.
 
+## Fonctions de la section 11
+
+- **`.env.example`** : fabriqué à partir des noms, jamais en retirant les valeurs. Ce qui ressemble à un morceau de clé ou de certificat est laissé de côté. Le contenu exact est montré avant d'être écrit.
+- **Restaurer un fichier** : la version actuelle est d'abord copiée dans les sauvegardes, même si elle n'est dans aucun commit. Un lien n'est ni restauré, ni suivi.
+- **Rappel** : le délai part du plus ancien travail en attente, et jamais d'avant le dernier envoi. Il ne revient pas avant un nouveau délai complet.
+- **Icône près de l'horloge** : l'état se lit à la forme, pas seulement à la couleur. L'envoi rapide ouvre le projet si l'aperçu est obligatoire. Sans zone de notification (GNOME sans extension), fermer la fenêtre ferme l'application, pour qu'elle ne reste pas cachée sans moyen de revenir.
+- **Envoi groupé** : les projets partent l'un après l'autre. Chacun garde ses contrôles et ses réglages, et un blocage n'arrête pas les autres.
+
+### IA locale
+
+- **Rien n'est transmis si un contrôle bloque**, ni si l'utilisateur a accepté une alerte sur ces lignes : une exception vaut pour le dépôt public, pas pour l'IA.
+- **Le texte exact qui part est contrôlé en dernier**, au cas où un fichier a changé entre-temps.
+- **Une adresse distante est acceptée une par une** : changer d'adresse redemande l'accord. Un fichier de réglages ne peut pas en apporter.
+- **Le code est placé entre deux repères tirés au hasard** et présenté comme une donnée. La réponse remplit un champ, et rien d'autre.
+
+### Base de données
+
+- **Le mot de passe passe par un fichier d'options protégé**, supprimé ensuite, ou par l'entrée standard du conteneur. Il n'est ni dans un argument, ni dans une variable visible.
+- **`.doublepush/base/*.sql` est la seule exception** de ce dossier dans le dépôt complet. Tout `.doublepush/` reste interdit côté public.
+- **Un export n'est gardé que s'il est entier** : les outils terminent par une ligne qui le prouve. Sinon, le précédent reste.
+- **PostgreSQL ajoute une clé au hasard dans chaque export.** Elle est retirée, pour que deux exports identiques donnent le même fichier, puis remise à la restauration.
+- **Restauration** : sans sauvegarde réussie de la base actuelle, rien n'est changé. Le client est lancé dans un mode où il n'obéit pas aux commandes cachées dans le fichier.
+- **Si seule la base a changé**, DoublePush ne peut pas le savoir sans l'exporter : un bouton le propose.
+- **Sous Windows**, les outils de la base doivent être dans le `PATH`.
+
+### Versions
+
+- **Seulement sur un commit public déjà en ligne.** L'étiquette privée va sur le dernier commit complet qui correspond, celui qui contient les fichiers privés.
+- **Une étiquette ne bouge jamais** : ni `--force`, ni remplacement local. Recommencer ne fait que terminer ce qui a été interrompu.
+- **La page est toujours créée en brouillon**, puis publiée après confirmation. Tout est contrôlé avant le premier octet.
+- **Fichiers joints** : les archives zip, tar et gzip sont ouvertes. Ce qui ne peut pas être lu demande à l'utilisateur de s'en porter garant.
+
 ## Trousseau du système
 
 - **Fonctions asynchrones de `safeStorage`** : les anciennes disparaissent dans Electron 46.
@@ -121,7 +153,7 @@ Chaque choix non imposé par le cahier des charges est noté ici, avec sa raison
 ## Limites connues
 
 - `git push --no-verify` ignore tout hook. Aucun programme local ne peut l'empêcher.
-- Le contenu des archives et fichiers compressés n'est pas analysé.
+- Le contenu des archives et fichiers compressés n'est pas analysé dans un commit. Il l'est pour les fichiers joints à une version.
 - Entre un `npm install` qui réinstalle Husky et la vérification suivante de DoublePush, notre hook n'est plus actif. Même chose si un projet qui utilise `core.hooksPath` est déplacé.
 - Un dépôt Git imbriqué n'est pas sauvegardé : il est signalé.
 

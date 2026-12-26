@@ -68,7 +68,7 @@ it('works with the keyboard alone', async () => {
   await reach('Changes');
   await page.keyboard.press('ArrowRight');
   expect(await focused()).toBe('Private files');
-  await page.getByText('.env').waitFor();
+  await page.getByText('.env', { exact: true }).waitFor();
   await page.keyboard.press('End');
   expect(await focused()).toBe('Settings');
   await reach('Remove this project');

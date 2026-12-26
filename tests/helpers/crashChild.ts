@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 
 /**
- * Adds, sends, receives or recovers a project, in a process that kills itself, without any warning, right before its n-th
+ * Adds, sends, receives, recovers a project, or gives it a version, in a process that kills itself, without any warning, right before its n-th
  * action on the disk or on Git. Arguments: phase to count from, n, then the options as JSON.
  */
 const [from = '', count = '0', json = '{}'] = process.argv.slice(2);
@@ -40,10 +40,13 @@ const { addProject } = await import('../../src/core/projects/setup');
 const { sendAll } = await import('../../src/core/sync/send');
 const { receiveAll } = await import('../../src/core/sync/receive');
 const { downloadProject, placeProject } = await import('../../src/core/projects/recover');
+const { createVersion } = await import('../../src/core/release/versions');
 const { plainServers } = await import('./plainServers');
 const { DenyList } = await import('../../src/core/security/denylist');
 
-const { folder, dataDirectory, runner, choices, send, receive, recover } = JSON.parse(json) as {
+const { folder, dataDirectory, runner, choices, send, receive, recover, version } = JSON.parse(
+  json,
+) as {
   folder: string;
   dataDirectory: string;
   runner: { command: string; args: string[] };
@@ -51,6 +54,8 @@ const { folder, dataDirectory, runner, choices, send, receive, recover } = JSON.
   /** Identifier of a project to send, instead of adding one. */
   send?: string;
   receive?: string;
+  /** The same, to create v1.0.0. */
+  version?: string;
   recover?: { privateUrl: string; choices: Parameters<typeof placeProject>[1] };
 };
 const deny = new DenyList();
@@ -65,6 +70,10 @@ if (recover !== undefined) {
   journals = 2;
   const messages = { local: 'Local work', merge: 'Join' };
   await receiveAll(project, plainServers, { messages });
+} else if (version !== undefined) {
+  const project = await openProject(version, context);
+  journals = 2;
+  await createVersion(project, plainServers, { name: 'v1.0.0' });
 } else if (send === undefined) {
   const analysis = await analyzeProject({ folder, dataDirectory, deny });
   await addProject(analysis, choices, context);

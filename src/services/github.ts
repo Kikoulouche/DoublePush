@@ -1,16 +1,19 @@
 import { z } from 'zod';
 import { RestProvider } from './api';
 import { JsonClient } from './http';
-import type { ConnectionTest } from './provider';
+import type { ConnectionTest, RepositoryRef } from './provider';
 
 export class GitHubProvider extends RestProvider {
   readonly kind = 'github';
 
-  /** `url` and `allowInsecure` are for the tests. */
-  constructor(options: { token: string; url?: string; allowInsecure?: boolean }) {
-    super(
+  /** Files are received by another server than the rest. */
+  private readonly uploads: JsonClient;
+
+  /** `url`, `uploads` and `allowInsecure` are for the tests. */
+  constructor(options: { token: string; url?: string; uploads?: string; allowInsecure?: boolean }) {
+    const client = (url: string): JsonClient =>
       new JsonClient({
-        url: options.url ?? 'https://api.github.com',
+        url,
         token: options.token,
         scheme: 'Bearer',
         allowInsecure: options.allowInsecure,
@@ -18,8 +21,23 @@ export class GitHubProvider extends RestProvider {
           Accept: 'application/vnd.github+json',
           'X-GitHub-Api-Version': '2026-03-10',
         },
-      }),
-    );
+      });
+    super(client(options.url ?? 'https://api.github.com'));
+    this.uploads = client(options.uploads ?? 'https://uploads.github.com');
+  }
+
+  async attach(
+    repository: RepositoryRef,
+    release: number,
+    file: { name: string; content: Buffer; signal?: AbortSignal | undefined },
+  ): Promise<void> {
+    const path = `${this.location(repository)}/releases/${release}/assets`;
+    const response = await this.uploads.upload(`${path}?name=${encodeURIComponent(file.name)}`, {
+      content: file.content,
+      type: 'application/octet-stream',
+      signal: file.signal,
+    });
+    if (response.status !== 201) throw this.client.failure(response);
   }
 
   gitUsername(): string {

@@ -7,7 +7,7 @@ import { projectStore } from './projectStore';
 
 /** Names given by `stamp()`: the date, then what it is. Nothing else is ever touched here. */
 const NAME = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)-(\d{3})Z-[0-9a-f]{4}-([a-z]+)(?:\.git)?$/;
-const KINDS = ['original', 'complete', 'public', 'fichiers'] as const;
+const KINDS = ['original', 'complete', 'public', 'fichiers', 'base'] as const;
 
 export interface Backup {
   /** The project it belongs to, which may be gone. */
@@ -17,7 +17,8 @@ export interface Backup {
   /**
    * original: the .git found when the project was added.
    * complete, public: a repository of a project that was removed or connected again.
-   * fichiers: files that were in the way of a reception.
+   * fichiers: files that were in the way of a reception, or replaced by an older version.
+   * base: a database, before an export was put back into it.
    */
   kind: (typeof KINDS)[number];
   at: string;

@@ -9,6 +9,7 @@ import { BUILT_IN, COLORS, themeOf, type BuiltIn } from '../shared/theme';
 import { call, failureOf } from './api';
 import { Context, type AppContext, type Route } from './context';
 import { AddProject, ConnectPublic } from './pages/add';
+import { GroupSend } from './pages/groupSend';
 import { JournalPage } from './pages/journal';
 import { ProjectPage } from './pages/project';
 import { ProjectsPage } from './pages/projects';
@@ -150,6 +151,15 @@ function Shell({
       });
   }, [bindings]);
   useShortcuts(settings.shortcuts, bindings);
+  useEffect(
+    () =>
+      window.doublepush.onOpen(({ id, name }) => {
+        // What is being decided in a question must not vanish.
+        if (document.querySelector('dialog[open]')) return;
+        go({ page: 'project', id, name, tab: 'changes' });
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (message.text === '') return undefined;
@@ -202,7 +212,7 @@ function Shell({
       route: { page: 'projects' },
       icon: 'projects',
       label: t('nav.projects'),
-      pages: ['projects', 'add', 'recover', 'project', 'connect'],
+      pages: ['projects', 'add', 'recover', 'group', 'project', 'connect'],
     },
     { route: { page: 'journal' }, icon: 'journal', label: t('nav.journal'), pages: ['journal'] },
     {
@@ -277,6 +287,8 @@ function Page({ route }: { route: Route }): ReactNode {
       return <AddProject />;
     case 'recover':
       return <RecoverProject />;
+    case 'group':
+      return <GroupSend />;
     case 'project':
       return (
         <ProjectPage

@@ -12,8 +12,16 @@ import { assertServerUrl } from './url';
 
 export const REMOTE = 'private';
 
-/** Where DoublePush prepares files, inside of the project. Never saved. */
-const OWN_FOLDER = '/.doublepush/';
+/**
+ * Where DoublePush prepares files, inside of the project. Only the exports of the database are
+ * saved, whatever the exclusions say. The last rule that matches wins.
+ */
+const OWN_RULES = [
+  '/.doublepush/*',
+  '!/.doublepush/base/',
+  '/.doublepush/base/*',
+  '!/.doublepush/base/*.sql',
+];
 
 export interface Skipped {
   path: string;
@@ -274,7 +282,7 @@ export class CompleteRepo {
     if (exclusions.some((line) => /[\0\r\n]/.test(line)))
       throw new DoublePushError('invalid-input', 'An exclusion must fit on one line.');
     const excludeFile = path.join(this.gitDir, 'doublepush', 'exclusions');
-    await writeAtomic(excludeFile, [...exclusions, OWN_FOLDER].join('\n') + '\n');
+    await writeAtomic(excludeFile, [...exclusions, ...OWN_RULES].join('\n') + '\n');
     const byExclusions = `--exclude-from=${excludeFile}`;
 
     const publicPaths = new Set(await source.trackedPaths());
