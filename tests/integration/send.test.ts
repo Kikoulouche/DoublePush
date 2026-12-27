@@ -174,5 +174,11 @@ describe('tokens', () => {
     const result = await rawGit(folder.project, 'push', address, 'main');
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain('GitHub token');
+    // A clean one goes through, to this address as well.
+    await folder.write('src/app.js', 'clean\n');
+    await folder.git('commit', '-q', '-a', '--amend', '-m', 'Clean');
+    const clean = await rawGit(folder.project, 'push', address, 'main');
+    expect(clean.stderr).not.toContain('DoublePush');
+    expect(clean.code).toBe(0);
   });
 });
