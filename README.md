@@ -10,7 +10,7 @@
 DoublePush sends a project **in full to a private repository**, `.env` and ignored files included, and **a clean version of it to a public one**. It is a desktop application for Windows and Linux, free and open source.
 
 > [!WARNING]
-> **This is a beta.** It has only been used with test projects so far, and never on a real Windows computer. Keep another backup of your projects. [What was tested, and what was not](docs/testing.md).
+> **This is a beta.** It has only been used with test projects so far, and tried on a single real Windows computer. Keep another backup of your projects. [What was tested, and what was not](docs/testing.md).
 
 ![The preview of a send: the private repository receives everything, the public one only the clean files](docs/images/preview.en.png)
 

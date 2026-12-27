@@ -159,7 +159,7 @@ Chaque choix non imposé par le cahier des charges est noté ici, avec sa raison
 
 - Ajouter plus tard un côté public à un projet « privé seulement » est testé, mais pas avec une coupure à chaque étape comme l'ajout d'un projet.
 - GitHub est testé avec un faux serveur, à partir de sa documentation. Forgejo l'est avec un vrai serveur temporaire.
-- Windows est testé sur les machines de GitHub, pas encore sur un vrai ordinateur. Un envoi y prend environ dix secondes : Git y lance l'application plusieurs fois.
+- Windows est testé sur les machines de GitHub, et a été essayé à la main sur un seul vrai ordinateur. Un envoi sur ces machines prend environ dix secondes : Git y lance l'application plusieurs fois.
 - Sous Windows, le certificat d'une autorité interne est vérifié par OpenSSL, car le module du système n'ouvre pas un fichier dont le chemin contient un accent.
 - Les choix faits dans un conflit sont oubliés si l'application se ferme avant la fin. Les conflits, eux, sont retrouvés.
 

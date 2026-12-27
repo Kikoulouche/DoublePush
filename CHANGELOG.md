@@ -4,7 +4,7 @@ Versions follow [semantic versioning](https://semver.org). The most recent one c
 
 ## [0.1.0-beta.1]
 
-First public version. It has only been used with test projects, and never on a real Windows computer: keep another backup of your projects.
+First public version. It has only been used with test projects, and tried on a single real Windows computer: keep another backup of your projects.
 
 - Send a project in full to a private repository, and a clean version of it to a public one, with one button
 - Forgejo, Gitea, GitHub, and any Git server by its address

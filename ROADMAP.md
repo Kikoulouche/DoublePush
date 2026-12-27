@@ -4,7 +4,7 @@ No dates: this is made in free time. [Tell what matters to you](https://github.c
 
 ## Before 1.0.0
 
-- Tried on real Windows computers, and not only on those of GitHub
+- Tried on several real Windows computers
 - Faster sends on Windows, where one takes about ten seconds on the machines of GitHub
 - Used for real, on several projects, without any leak or loss
 - Tried with GitHub itself, and not only with a server that imitates it

@@ -10,7 +10,7 @@
 DoublePush envoie un projet **en entier vers un dépôt privé**, `.env` et fichiers ignorés compris, et **une version propre vers un dépôt public**. C'est une application de bureau pour Windows et Linux, libre et gratuite.
 
 > [!WARNING]
-> **C'est une bêta.** Elle n'a servi pour l'instant qu'avec des projets de test, et jamais sur un vrai ordinateur Windows. Garde une autre sauvegarde de tes projets. [Ce qui a été testé, et ce qui ne l'a pas été](docs/testing.md) (en anglais).
+> **C'est une bêta.** Elle n'a servi pour l'instant qu'avec des projets de test, et n'a été essayée que sur un seul vrai ordinateur Windows. Garde une autre sauvegarde de tes projets. [Ce qui a été testé, et ce qui ne l'a pas été](docs/testing.md) (en anglais).
 
 ![L'aperçu d'un envoi : le dépôt privé reçoit tout, le dépôt public seulement les fichiers propres](docs/images/preview.fr.png)
 

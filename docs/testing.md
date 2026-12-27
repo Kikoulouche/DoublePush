@@ -2,11 +2,11 @@
 
 Last full run: December 2026, version 0.1.0-beta.1, on Linux and on Windows Server 2025.
 
-**In short:** every check below passes on Linux, with temporary projects and made-up secrets. The engine and the window are also tested on the Windows machines of GitHub. **Nobody has tried DoublePush on a real Windows computer yet.** Nobody has used DoublePush for their daily work yet.
+**In short:** every check below passes on Linux, with temporary projects and made-up secrets. The engine and the window are also tested on the Windows machines of GitHub. The installer and the application were also tried by hand on one real Windows computer. **Nobody has used DoublePush for their daily work yet.**
 
 ## What was not verified
 
-- **Windows on a real computer**: the application, its engine and the start of its packaged program by Git are tested on the machines of GitHub. The installer was only installed, updated and removed under Wine. Tests that need a disk that tells capitals apart, a script as a program or execution bits are skipped on Windows, and half as many points of interruption are tried when work is received.
+- **Windows on many computers**: it was tried by hand on a single one. On the machines of GitHub, the installer is installed, used by Git and removed each time packages are made. An update was only tried under Wine. Tests that need a disk that tells capitals apart, a script as a program or execution bits are skipped on Windows, and half as many points of interruption are tried when work is received.
 - **GitHub itself**: the tests use a server that imitates it, written from its documentation. Forgejo is tested with the real program.
 - **An update from a real release**: tested between two real AppImages, from a local server.
 - **The packages for Linux on a real desktop**: tried in containers, on a virtual screen, except the AppImage, tried on a real system.
