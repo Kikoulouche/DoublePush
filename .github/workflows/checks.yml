@@ -35,7 +35,7 @@ jobs:
       - run: npm run format:check
 
   tests:
-    name: Tests (${{ matrix.os }})
+    name: Tests (${{ matrix.os }}, ${{ matrix.part }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     permissions:
@@ -43,7 +43,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025]
+        # Starting a program, which Git does all the time, is much slower on Windows.
+        include:
+          - { os: ubuntu-24.04, part: 1/1 }
+          - { os: windows-2025, part: 1/4 }
+          - { os: windows-2025, part: 2/4 }
+          - { os: windows-2025, part: 3/4 }
+          - { os: windows-2025, part: 4/4 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,10 +60,10 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: git --version
-      - run: npm test
+      - run: npm test -- --shard=${{ matrix.part }}
 
   interface:
-    name: Interface (${{ matrix.os }})
+    name: Interface (${{ matrix.os }}, ${{ matrix.part }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     permissions:
@@ -65,7 +71,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025]
+        include:
+          - { os: ubuntu-24.04, part: 1/1 }
+          - { os: windows-2025, part: 1/2 }
+          - { os: windows-2025, part: 2/2 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,7 +96,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: npm run test:ui
       - if: runner.os == 'Windows'
-        run: node node_modules/vitest/vitest.mjs run --config vitest.ui.config.ts
+        run: node node_modules/vitest/vitest.mjs run --config vitest.ui.config.ts --shard=${{ matrix.part }}
 
   secrets:
     name: No secret in the history

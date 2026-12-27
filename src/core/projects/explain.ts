@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { splitNul } from '../git/run';
 import { DoublePushError } from '../errors';
-import { isInside } from '../storage/files';
+import { isInside, realLocation } from '../storage/files';
 import { isExport } from '../database/place';
 import type { Project } from './project';
 
@@ -43,7 +43,10 @@ export function insideProject(root: string, file: string): string {
 
 export async function explainFile(project: Project, file: string): Promise<Explanation> {
   const { repo, complete, record, deny } = project;
-  const name = insideProject(repo.root, file);
+  // A full path may go through a link, or a short name of Windows.
+  const asked = file.trim();
+  const isElsewhere = path.isAbsolute(asked) && !isInside(repo.root, path.resolve(asked));
+  const name = insideProject(repo.root, isElsewhere ? await realLocation(asked) : asked);
   const hasPublic = record.publicRemote !== null;
   const segments = name.toLowerCase().split('/');
   if (segments.includes('.git'))

@@ -2,6 +2,7 @@ import { app } from 'electron';
 import path from 'node:path';
 import { KEYRING_SWITCH, needsKeyringSwitch } from '../../platform/desktop';
 import { findInstallation, leaveAppImage } from '../../platform/installation';
+import { outputWritten } from '../../core/standardStreams';
 import { dataDirectory } from '../../platform/paths';
 
 const appImage = leaveAppImage();
@@ -27,10 +28,8 @@ if (part) {
   } catch {
     process.exitCode = 1;
   }
-  // Once everything is written: Git reads the answer until the end.
-  process.stdout.write('', () => {
-    app.exit(Number(process.exitCode ?? 0));
-  });
+  await outputWritten();
+  app.exit(Number(process.exitCode ?? 0));
 } else {
   app.setName('DoublePush');
   // Windows only shows notifications of an application it knows, by its shortcut.

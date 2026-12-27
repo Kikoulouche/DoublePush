@@ -101,8 +101,10 @@ export async function toolProgram(
   choice: { id: string } | { file: string },
   platform = process.platform,
 ): Promise<Program | undefined> {
+  // Windows cannot start anything else without a shell, and has no execution bit to tell.
+  const isProgram = (file: string): boolean => platform !== 'win32' || /\.exe$/i.test(file);
   if ('file' in choice)
-    return path.isAbsolute(choice.file) && (await isUsable(choice.file))
+    return path.isAbsolute(choice.file) && isProgram(choice.file) && (await isUsable(choice.file))
       ? { file: choice.file, args: [] }
       : undefined;
   const tool = TOOLS[kind].find(({ id }) => id === choice.id);

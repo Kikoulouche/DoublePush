@@ -4,7 +4,15 @@ import { createServer, type Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { shellQuote, type HookRunner } from '../security/hookScript';
-import { ASK_ADDRESS, ASK_HELPER, ASK_KEY, helperOptions, OWN_AUTH, type GitAuth } from './auth';
+import {
+  ASK_ADDRESS,
+  ASK_HELPER,
+  ASK_KEY,
+  helperCommand,
+  helperOptions,
+  OWN_AUTH,
+  type GitAuth,
+} from './auth';
 import { parseCredential } from './protocol';
 
 export interface Credentials {
@@ -16,11 +24,21 @@ export interface Credentials {
   authorityFile?: string | undefined;
 }
 
-/** Trusts one more authority. The verification itself always stays on. */
+/**
+ * Trusts one more authority. The verification itself always stays on. On Windows, Git usually
+ * relies on the one of the system, which cannot open a file whose path has an accent.
+ */
 const authorityOptions = (file: string | undefined): string[] =>
   file === undefined
     ? []
-    : ['-c', `http.sslCAInfo=${file}`, '-c', 'http.schannelUseSSLCAInfo=true'];
+    : [
+        ...(process.platform === 'win32' ? ['-c', 'http.sslBackend=openssl'] : []),
+        '-c',
+        `http.sslCAInfo=${file}`,
+        // For a Git that has no other one than the one of the system.
+        '-c',
+        'http.schannelUseSSLCAInfo=true',
+      ];
 
 const MAXIMUM_REQUEST = 16 * 1024;
 const withoutGit = (location: string): string =>
@@ -85,7 +103,7 @@ export async function withCredentials<T>(
       server.once('error', reject);
       server.listen(address, resolve);
     });
-    const command = [helper.command, ...helper.args].map(shellQuote).join(' ');
+    const command = helperCommand([helper.command, ...helper.args].map(shellQuote).join(' '));
     return await operation({
       prefix: [...helperOptions(command), ...authorityOptions(credentials.authorityFile)],
       env: { [ASK_ADDRESS]: address, [ASK_KEY]: key, [ASK_HELPER]: command },

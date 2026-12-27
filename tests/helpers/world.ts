@@ -1,9 +1,7 @@
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { MemorySecretStore } from '../../src/core/credentials/secretStore';
 import { openProject, type Project } from '../../src/core/projects/project';
 import { addProject, type SetupChoices } from '../../src/core/projects/setup';
-import type { HookRunner } from '../../src/core/security/hookScript';
 import {
   retrySend,
   sendAll,
@@ -16,11 +14,9 @@ import { ForgejoProvider } from '../../src/services/forgejo';
 import { GitHubProvider } from '../../src/services/github';
 import { startForge, type Forge } from './forge';
 import { createFolder, type Folder } from './folder';
+import { credentialHelper } from './sandbox';
 
-export const credentialHelper: HookRunner = {
-  command: process.execPath,
-  args: [fileURLToPath(new URL('../../out/credential.mjs', import.meta.url))],
-};
+export { credentialHelper };
 
 /** A project, a private and a public service, with an account on each. */
 export interface World {

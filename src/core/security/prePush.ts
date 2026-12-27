@@ -62,7 +62,11 @@ export async function checkPrePush(options: {
       assertPublicDestination(options.url, context.complete.url, repo.root);
       await assertNotLinked(repo, context.complete);
     }
+    // The hook never asks about nothing. An empty question means that it was lost on the way.
+    if (options.input.trim() === '')
+      throw new DoublePushError('check-failed', 'The check did not receive what Git sends.');
     const { refs, known, hasNew } = parseRefs(options.input);
+    // Only deletions.
     if (refs.length === 0) return { allowed: true, report: '' };
     if (context.hold) return { allowed: false, report: formatHold(language) };
     if (hasNew) known.push(...(await serverTips(repo, options.url, inheritedAuth())));

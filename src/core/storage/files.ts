@@ -1,6 +1,16 @@
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
-import { chmod, mkdir, open, readdir, readFile, rename, rm, rmdir } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  open,
+  readFile,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  rmdir,
+} from 'node:fs/promises';
 import path from 'node:path';
 import type { z } from 'zod';
 import { DoublePushError } from '../errors';
@@ -14,6 +24,21 @@ export const isMissing = (error: unknown): boolean =>
 export function isInside(parent: string, child: string): boolean {
   const relative = path.relative(parent, child);
   return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+/**
+ * The path without any link, nor any short name of Windows ("RUNNER~1"). What does not exist yet
+ * is found from the closest folder that does.
+ */
+export async function realLocation(file: string): Promise<string> {
+  const full = path.resolve(file);
+  try {
+    return await realpath(full);
+  } catch (error) {
+    const parent = path.dirname(full);
+    if (!isMissing(error) || parent === full) throw error;
+    return path.join(await realLocation(parent), path.basename(full));
+  }
 }
 
 /** Creates a folder only the current user can open. Windows relies on the profile's own rights. */

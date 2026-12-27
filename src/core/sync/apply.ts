@@ -67,7 +67,8 @@ async function differing(git: RunGit, env: Record<string, string> = {}): Promise
 /** Marks files that cannot exist here, so that their absence is not taken for a deletion. */
 export async function markImpossible(git: RunGit, files: readonly string[]): Promise<void> {
   const input = joinNul(files);
-  if (input !== '') await git(['update-index', '-z', '--skip-worktree', '--stdin'], { input });
+  if (input !== '')
+    await git([...LOAD_ANY_NAME, 'update-index', '-z', '--skip-worktree', '--stdin'], { input });
 }
 
 class Folder {

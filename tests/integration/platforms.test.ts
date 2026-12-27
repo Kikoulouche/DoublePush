@@ -5,6 +5,8 @@ import { exists } from '../../src/core/projects/copy';
 import { createMachine, createPair, recoverOn, type Machine } from '../helpers/machines';
 import { okGit } from '../helpers/sandbox';
 
+const isWindows = process.platform === 'win32';
+
 /**
  * What Git for Windows sets, and what its disk does: no execution bit, CRLF in public texts.
  * The real one is tested on Windows; this checks the rules that do not depend on it.
@@ -49,12 +51,13 @@ describe('from Linux to Windows and back', () => {
     await first.receive();
     expect(await first.read('notes.txt')).toBe('one\ntwo\nfour\n');
     expect(await first.read('run.sh')).toBe('#!/bin/sh\necho windows\n');
-    expect((await stat(path.join(first.root, 'run.sh'))).mode & 0o111).not.toBe(0);
+    if (!isWindows) expect((await stat(path.join(first.root, 'run.sh'))).mode & 0o111).not.toBe(0);
     // Sent as it was, and the preview had warned about it.
     expect(await first.read('.env')).toBe('API_SECRET=x\r\nLINUX=1\r\n');
     expect(await first.status()).toEqual(['', '']);
     expect((await first.send()).private.status).toBe('up-to-date');
-    expect(await okGit(folder.publicServer, 'ls-tree', 'main', 'run.sh')).toContain('100755');
+    if (!isWindows)
+      expect(await okGit(folder.publicServer, 'ls-tree', 'main', 'run.sh')).toContain('100755');
   });
 
   it('joins a .env changed on both systems', async () => {
@@ -67,7 +70,26 @@ describe('from Linux to Windows and back', () => {
     expect(await first.read('.env')).toBe('A=3\nB=2\n');
   });
 
-  it('leaves in the repositories what Windows cannot hold, without deleting it', async () => {
+  it('sends a file whose name Windows keeps for itself, and does not lose it', async () => {
+    const { folder, first } = await createMachine();
+    await first.write('src/aux.js', 'reserved\n');
+    const sent = { private: { status: 'sent' }, public: { status: 'sent' } };
+    expect(await first.send()).toMatchObject(sent);
+    await first.write('src/aux.js', 'changed\n');
+    expect(await first.send()).toMatchObject(sent);
+    for (const server of [folder.privateServer, folder.publicServer])
+      expect(await okGit(server, 'ls-tree', '-r', '--name-only', 'main')).toContain('src/aux.js');
+    for (const server of [folder.privateServer, folder.publicServer])
+      expect(await okGit(server, 'cat-file', '-p', 'main:src/aux.js')).toBe('changed');
+    const { machine, recovery } = await recoverOn(folder, 'windows', { platform: 'win32' });
+    expect(recovery.impossible).toEqual(['src/aux.js']);
+    await machine.write('src/app.js', 'from Windows\n');
+    expect(await machine.send()).toMatchObject(sent);
+    expect(await okGit(folder.privateServer, 'show', 'main:src/aux.js')).toBe('changed');
+  });
+
+  // Needs a disk that tells capitals apart.
+  it.skipIf(isWindows)('leaves in the repositories what Windows cannot hold', async () => {
     const { folder, first } = await createMachine();
     await first.write('src/aux.js', 'reserved\n');
     await first.write('Notes.md', 'capital\n');

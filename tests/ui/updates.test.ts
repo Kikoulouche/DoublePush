@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { expect, it } from 'vitest';
 import type { UpdateView } from '../../src/app/shared/contract';
 import texts from '../../src/i18n/en.json';
@@ -71,6 +73,8 @@ it('says that a version is there, and what to do with it', async () => {
 
   await page.getByLabel(texts['updates.mode.automatic'], { exact: true }).check();
   await page.getByLabel(texts['updates.channel.beta'], { exact: true }).check();
+  const saved = path.join(test.configDirectory, 'reglages.json');
+  await expect.poll(() => readFile(saved, 'utf8'), { timeout: 10_000 }).toMatch(/"beta"/);
   await test.restart();
   await test.page.getByRole('button', { name: 'Settings' }).click();
   await test.page.getByRole('tab', { name: texts['settings.section.updates'] }).click();

@@ -1,4 +1,4 @@
-import { mkdir, readdir, symlink, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, realpath, symlink, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { exportProfile } from '../../src/app/shared/schema';
@@ -189,7 +189,7 @@ describe('programs', () => {
     test.world.program = process.execPath;
     expect((await test.call('app.tool', custom)).editor).toEqual({ file: process.execPath });
     await test.call('project.tool', { id, kind: 'editor' });
-    const { project } = test.folder;
+    const project = await realpath(test.folder.project);
     expect(test.world.started).toEqual([{ file: process.execPath, args: [project], cwd: project }]);
   });
 

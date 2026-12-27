@@ -263,7 +263,13 @@ export class CompleteRepo {
     const input = joinNul(paths);
     if (input === '') return; // an empty list would mean "everything"
     await this.git(
-      ['--literal-pathspecs', ...args, '--pathspec-from-file=-', '--pathspec-file-nul'],
+      [
+        ...LOAD_ANY_NAME,
+        '--literal-pathspecs',
+        ...args,
+        '--pathspec-from-file=-',
+        '--pathspec-file-nul',
+      ],
       { input },
     );
   }
@@ -374,7 +380,7 @@ export class CompleteRepo {
     for (const file of blockedFiles) skipped.push({ path: file, reason: 'unreadable' });
 
     await this.withPaths(['rm', '--cached', '--quiet', '-r'], excluded);
-    if (blockedFiles.length === 0) await this.git(['add', '-u']);
+    if (blockedFiles.length === 0) await this.git([...LOAD_ANY_NAME, 'add', '-u']);
     else {
       const blocked = new Set(blockedFiles);
       const readable = [...tracked].filter((file) => !blocked.has(file) && !leaving.has(file));

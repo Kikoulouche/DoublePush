@@ -7,6 +7,7 @@ import {
   type Identity,
   type StageResult,
 } from '../git/completeRepo';
+import { LOAD_ANY_NAME } from '../git/merge';
 import type { PublicRepo } from '../git/publicRepo';
 import { joinNul } from '../git/run';
 import type { CheckResult } from '../security/findings';
@@ -67,10 +68,16 @@ export async function recordPublic(options: {
 
   return withIndexBackup<PublicRecord>(repo, async () => {
     const added = changes.filter((change) => change.kind === 'untracked').map(({ path }) => path);
-    await repo.git(['add', '-u']);
+    await repo.git([...LOAD_ANY_NAME, 'add', '-u']);
     if (added.length > 0)
       await repo.git(
-        ['--literal-pathspecs', 'add', '--pathspec-from-file=-', '--pathspec-file-nul'],
+        [
+          ...LOAD_ANY_NAME,
+          '--literal-pathspecs',
+          'add',
+          '--pathspec-from-file=-',
+          '--pathspec-file-nul',
+        ],
         { input: joinNul(added) },
       );
 

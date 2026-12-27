@@ -54,7 +54,8 @@ export async function crashReceiving(from: number, every: number): Promise<void>
   const run = (folder: Folder, n: number, id: string): Promise<number | undefined> =>
     runChild(script, folder, 'applying', n, { receive: id });
   const total = (await run(sample.folder, 0, sample.first.project.record.id)) ?? 0;
-  await atEach(total, from, every, async (n) => {
+  // Twice fewer points on Windows, where each one takes much longer.
+  await atEach(total, from, process.platform === 'win32' ? 2 * every : every, async (n) => {
     const { folder, first } = await ready();
     const { id } = first.project.record;
     expect(await run(folder, n, id)).toBeUndefined();

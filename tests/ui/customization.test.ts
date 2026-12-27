@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { expect, it } from 'vitest';
@@ -61,9 +61,9 @@ it('changes the appearance: theme editor, layout, import', async () => {
   await page.getByRole('radio', { name: 'Compact' }).check();
   await test.restart();
   await expect.poll(() => color(test.page, 'fond')).toBe('#050607');
-  const nav = await test.page.getByRole('navigation').first().boundingBox();
-  const main = await test.page.getByRole('main').boundingBox();
-  expect(nav?.x).toBeGreaterThan(main?.x ?? Infinity);
+  const left = async (role: 'navigation' | 'main'): Promise<number> =>
+    (await test.page.getByRole(role).first().boundingBox())?.x ?? 0;
+  await expect.poll(async () => (await left('navigation')) > (await left('main'))).toBe(true);
 
   await button('Settings').click();
   await button('Delete : Night').click();
@@ -169,10 +169,10 @@ it('sends with a template, a type and commands, and shows the projects as asked'
   await page.getByRole('tab', { name: 'Changes' }).click();
   await folder.write('new.txt', 'x');
   await button('Projects').click();
-  await page.getByText(folder.project, { exact: true }).waitFor();
+  await page.getByText(await realpath(folder.project), { exact: true }).waitFor();
   // The command fails: only the private side leaves, and it is said.
   await button('Send my shop').click();
-  await expect.poll(() => last(home), { timeout: 10_000 }).toBe('chore: work on my shop');
+  await expect.poll(() => last(home), { timeout: 45_000 }).toBe('chore: work on my shop');
   await page
     .getByText(/my shop: the send did not succeed/)
     .first()

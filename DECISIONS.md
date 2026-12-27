@@ -24,7 +24,8 @@ Chaque choix non imposé par le cahier des charges est noté ici, avec sa raison
 - **Il n'autorise que sur une réponse précise du contrôleur.** Un programme absent, en panne ou muet bloque l'envoi.
 - **Sans `core.hooksPath`** : il est placé dans `.git/hooks`, et l'ancien hook est renommé puis appelé.
 - **Avec `core.hooksPath`** (Husky, par exemple) : notre dossier, dans `.git/doublepush/hooks`, relaie tous les hooks d'origine sans modifier le leur.
-- **Lancement par Electron** : prototype réussi sous Linux avec Electron 45, avec et sans affichage. À confirmer sous Windows avec l'application réelle.
+- **Lancement par Electron** : l'application répond elle-même à Git, avec et sans affichage. Sous Windows, Electron remplace l'entrée standard par une entrée vide et écrit une ligne vide avant toute réponse : l'entrée est donc lue directement, et cette ligne est retirée.
+- **Une question vide est un refus.** Le hook n'interroge jamais le contrôleur pour rien : si rien n'arrive, c'est que la question s'est perdue.
 
 ## Dépôt complet
 
@@ -158,7 +159,8 @@ Chaque choix non imposé par le cahier des charges est noté ici, avec sa raison
 
 - Ajouter plus tard un côté public à un projet « privé seulement » est testé, mais pas avec une coupure à chaque étape comme l'ajout d'un projet.
 - GitHub est testé avec un faux serveur, à partir de sa documentation. Forgejo l'est avec un vrai serveur temporaire.
-- Le cycle entre Windows et Linux est testé sous Linux, avec les réglages de Git pour Windows. Il reste à confirmer sur un vrai Windows.
+- Windows est testé sur les machines de GitHub, pas encore sur un vrai ordinateur. Un envoi y prend environ dix secondes : Git y lance l'application plusieurs fois.
+- Sous Windows, le certificat d'une autorité interne est vérifié par OpenSSL, car le module du système n'ouvre pas un fichier dont le chemin contient un accent.
 - Les choix faits dans un conflit sont oubliés si l'application se ferme avant la fin. Les conflits, eux, sont retrouvés.
 
 ## Paquets et mises à jour

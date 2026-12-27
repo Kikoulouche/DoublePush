@@ -2,6 +2,7 @@ import { chmod, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { listContent } from '../../src/core/projects/copy';
+import { listServer } from '../../src/core/git/remote';
 import { withCredentials } from '../../src/core/credentials/server';
 import { previewSend } from '../../src/core/sync/send';
 import { allObjects, filesOf, okGit, rawGit } from '../helpers/sandbox';
@@ -90,7 +91,11 @@ describe('tokens', () => {
     // A hook of the project sees what any program started by Git can see.
     const trace = path.join(folder.directory, 'trace.txt').replaceAll('\\', '/');
     const hook = path.join(folder.project, '.git/hooks/pre-push.before-doublepush');
-    await writeFile(hook, `#!/bin/sh\n{ env; ps -eo args; } > '${trace}' 2>&1\n`);
+    const list =
+      process.platform === 'win32'
+        ? 'powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process | Select-Object -ExpandProperty CommandLine"'
+        : 'ps -eo args';
+    await writeFile(hook, `#!/bin/sh\n{ env; ${list}; } > '${trace}' 2>&1\n`);
     await chmod(hook, 0o755);
     const result = await send();
     expect(result.public.status).toBe('sent');
@@ -99,6 +104,8 @@ describe('tokens', () => {
     const { readFile } = await import('node:fs/promises');
     const seen = await readFile(trace, 'utf8');
     expect(seen).toContain('DOUBLEPUSH_ASK_KEY');
+    // The programs are really listed.
+    expect(seen).toMatch(/git.* push/);
     const folders = [folder.project, folder.context.dataDirectory, project.complete.gitDir];
     const contents = await Promise.all(
       folders.map(async (root) => {
@@ -139,6 +146,23 @@ describe('tokens', () => {
     const { right, ...others } = answers;
     expect(right).toContain(forgejo.token);
     for (const [name, answer] of Object.entries(others)) expect(answer, name).toBe('');
+  });
+
+  it('are received even after an empty line, as Electron writes one', async () => {
+    const { folder, forgejo } = await createWorld();
+    const program = path.join(folder.directory, 'electron');
+    await writeFile(
+      program,
+      `#!/bin/sh\nprintf '\\r\\n'\nexec '${credentialHelper.command}' "$@"\n`,
+    );
+    await chmod(program, 0o755);
+    const url = forgejo.repositoryUrl();
+    const credentials = { url, username: 'me', token: forgejo.token };
+    const helper = { command: program, args: credentialHelper.args };
+    const list = withCredentials(credentials, helper, (auth) =>
+      listServer(url, { cwd: folder.directory, auth }),
+    );
+    await expect(list).resolves.toEqual([]);
   });
 
   it('are not needed by the push of another program, which stays checked', async () => {

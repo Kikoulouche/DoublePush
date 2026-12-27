@@ -9,7 +9,8 @@ import type { Bridge } from '../../src/app/shared/contract';
 import { startForge, type Forge } from './forge';
 import { createFolder, type Folder } from './folder';
 
-const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+// Without a "\\" at the end: on Windows, it would escape the quote that follows.
+const ROOT = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const electron = createRequire(import.meta.url)('electron') as string;
 
 /** The real application, in folders of its own, with two hosting services. */
@@ -52,7 +53,7 @@ export async function launchApp(options: AppOptions = {}): Promise<TestApp> {
     ? path.join(dataDirectory, 'config')
     : path.join(base, 'config/doublepush');
   await mkdir(configDirectory, { recursive: true });
-  if (options.welcomed !== false) {
+  if (options.welcomed !== false || options.settings) {
     const settings = {
       version: 1,
       language: 'en',
@@ -60,7 +61,7 @@ export async function launchApp(options: AppOptions = {}): Promise<TestApp> {
       mode: 'simple',
       textSize: 'normal',
       identity: null,
-      welcomed: true,
+      welcomed: options.welcomed ?? true,
       groups: {},
       ...options.settings,
     };
@@ -90,7 +91,8 @@ export async function launchApp(options: AppOptions = {}): Promise<TestApp> {
     });
     if (options.windowless) return { app, page: undefined as unknown as Page };
     const page = await app.firstWindow();
-    page.setDefaultTimeout(10_000);
+    // Adding a project starts many programs, which is slow on Windows.
+    page.setDefaultTimeout(process.platform === 'win32' ? 45_000 : 10_000);
     return { app, page };
   };
   const test: TestApp = {
@@ -109,7 +111,11 @@ export async function launchApp(options: AppOptions = {}): Promise<TestApp> {
       Object.assign(test, await start());
     },
   };
-  onTestFinished(async () => {
+  onTestFinished(async ({ task }) => {
+    if (task.result?.state === 'fail' && !options.windowless) {
+      const shown = await test.page.innerText('body', { timeout: 5000 }).catch(String);
+      console.error(`What the window showed:\n${shown.slice(0, 1500)}`);
+    }
     await test.app.close().catch(() => undefined);
   });
   return test;

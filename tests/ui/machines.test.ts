@@ -134,16 +134,19 @@ it('gets a project back on a computer that does not have it', async () => {
   expect(await page.getByText('Up to date').count()).toBe(2);
   await check(page, 'recovered');
 
-  const installed = path.join(parent, 'shop/installed');
-  await button('Run “cargo fetch --locked”').click();
-  const dialog = page.getByRole('dialog');
-  await check(page, 'install');
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
-  expect(await exists(installed)).toBe(false);
-  await button('Run “cargo fetch --locked”').click();
-  await dialog.getByRole('button', { name: 'Run the command' }).click();
-  await page.getByText('Dependencies installed.').waitFor();
-  expect(await exists(installed)).toBe(true);
+  // The program is a script here, which Windows would not start.
+  if (process.platform !== 'win32') {
+    const installed = path.join(parent, 'shop/installed');
+    await button('Run “cargo fetch --locked”').click();
+    const dialog = page.getByRole('dialog');
+    await check(page, 'install');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    expect(await exists(installed)).toBe(false);
+    await button('Run “cargo fetch --locked”').click();
+    await dialog.getByRole('button', { name: 'Run the command' }).click();
+    await page.getByText('Dependencies installed.').waitFor();
+    expect(await exists(installed)).toBe(true);
+  }
 
   await writeFile(path.join(parent, 'shop/.env'), 'A=1\r\n');
   await button('Refresh').click();

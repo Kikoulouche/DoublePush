@@ -1,6 +1,7 @@
+import { rm, symlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { analyzeProject } from '../../src/core/projects/analyze';
 import { exists } from '../../src/core/projects/copy';
 import { createClean, createFolder, createMixed } from '../helpers/folder';
@@ -76,6 +77,18 @@ describe('the analysis', () => {
     expect(analysis.warnings).toContain('runs-programs');
     expect(analysis.warnings).toContain('online-history-unknown');
     expect(await exists(trap)).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32')('is not fooled by a link', async () => {
+    const folder = await createFolder();
+    const link = `${folder.directory}-link`;
+    await symlink(folder.directory, link);
+    onTestFinished(() => rm(link, { force: true }));
+    // The data folder does not exist yet, and its path goes through the link.
+    const dataDirectory = path.join(link, 'data', 'doublepush');
+    await expect(
+      analyzeProject({ ...folder.context, dataDirectory, folder: folder.directory }),
+    ).rejects.toMatchObject({ code: 'unsupported-project' });
   });
 
   it('refuses folders that are too broad, or ours', async () => {

@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { exists } from '../../src/core/projects/copy';
@@ -29,8 +29,8 @@ describe('commands around a send', () => {
     const { id } = await test.add();
     const run = await script(test);
     const automation = { before: [run('one'), run('two')], after: [run('three')] };
-    const project = await test.call('project.automation', { id, automation });
-    expect(project.automation).toEqual(automation);
+    const saved = await test.call('project.automation', { id, automation });
+    expect(saved.automation).toEqual(automation);
     test.restart();
     const sent = await test.call('project.send', { id, message: 'x' });
     expect(sent).toMatchObject({ commandFailure: null, public: { status: 'sent' } });
@@ -42,7 +42,8 @@ describe('commands around a send', () => {
       'sending-public',
       'running-after',
     ]);
-    const { project: root, directory } = test.folder;
+    const { project, directory } = test.folder;
+    const root = await realpath(project);
     expect(await readFile(path.join(directory, 'log'), 'utf8')).toBe(
       `one ${root}\ntwo ${root}\nthree ${root}\n`,
     );

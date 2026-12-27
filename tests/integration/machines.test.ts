@@ -198,7 +198,8 @@ describe('receiving the news', () => {
     expect((await first.receive()).result).toMatchObject({ ...done, aside: ['.directory'] });
     expect(await readdir(outside)).toEqual([]);
     expect(await first.read('.directory/logo.txt')).toBe('logo\n');
-    expect((await stat(path.join(first.root, 'run.sh'))).mode & 0o111).not.toBe(0);
+    if (process.platform !== 'win32')
+      expect((await stat(path.join(first.root, 'run.sh'))).mode & 0o111).not.toBe(0);
     expect(await first.status()).toEqual(['', '']);
   });
 

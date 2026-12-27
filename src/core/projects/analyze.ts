@@ -12,7 +12,7 @@ import { Allowances } from '../security/allowances';
 import type { DenyList } from '../security/denylist';
 import type { Finding } from '../security/findings';
 import { PublicGuard } from '../security/guard';
-import { isInside, isMissing, readIfPresent } from '../storage/files';
+import { isInside, isMissing, readIfPresent, realLocation } from '../storage/files';
 import { exists } from './copy';
 import { suggestGitignore, type GitignoreSuggestion } from './gitignore';
 import { parseProjectFile, PROJECT_FILE, type ProjectFile } from './projectFile';
@@ -94,7 +94,7 @@ export async function resolveProjectRoot(folder: string, dataDirectory: string):
   const root = await realpath(folder);
   if (!(await lstat(root)).isDirectory())
     throw new DoublePushError('unsupported-project', 'This is not a folder.');
-  const data = await realpath(dataDirectory).catch(() => path.resolve(dataDirectory));
+  const data = await realLocation(dataDirectory);
   if (path.dirname(root) === root || isInside(root, os.homedir()) || isInside(root, data))
     throw new DoublePushError('unsupported-project', 'This folder is too broad to be a project.');
   if (isInside(data, root) || root.split(path.sep).includes('.git'))

@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PROJECT_FILE } from '../../src/core/projects/projectFile';
@@ -149,6 +149,14 @@ describe('the test of a file', () => {
       expect(await ask(test, id, file), file).toBe(answer);
     const full = path.join(test.folder.project, 'src', 'app.js');
     expect((await test.call('project.explain', { id, path: full })).path).toBe('src/app.js');
+    if (process.platform !== 'win32') {
+      const link = path.join(test.folder.directory, 'link');
+      await symlink(test.folder.project, link);
+      const linked = path.join(link, 'not', 'there.js');
+      expect((await test.call('project.explain', { id, path: linked })).path).toBe('not/there.js');
+    }
+    const outside = path.join(test.folder.directory, 'other', 'x.js');
+    expect((await test.fails('project.explain', { id, path: outside })).code).toBe('invalid-input');
   });
 
   it('agrees with what a send really does', async () => {

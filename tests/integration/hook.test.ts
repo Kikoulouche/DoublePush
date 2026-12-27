@@ -6,6 +6,7 @@ import {
   allObjects,
   createSandbox,
   filesOf,
+  hookRunner,
   okGit,
   rawGit,
   type Sandbox,
@@ -62,6 +63,37 @@ describe('a push typed by hand', () => {
     await okGit(sandbox.project, 'tag', '-a', 'v2', '-m', 'Clean');
     expect((await rawGit(sandbox.project, 'push', 'origin', 'v2')).code).toBe(0);
     expect((await rawGit(sandbox.project, 'push', 'origin', ':old')).code).toBe(0);
+  });
+
+  it('is blocked when what Git says is lost on the way', async () => {
+    const sandbox = await createSandbox();
+    await commitByHand(sandbox, 'README.md', 'Hello\n');
+    const hook = await readFile(hookFile(sandbox), 'utf8');
+    const deaf = hook.replace(/feed \| '/, "feed | : | '");
+    expect(deaf).not.toBe(hook);
+    await writeFile(hookFile(sandbox), deaf);
+    const result = await rawGit(sandbox.project, 'push', 'origin', 'main');
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain('did not receive');
+    expect((await allObjects(sandbox.publicServer)).length).toBe(0);
+    // Without anything to send, there is nothing to block.
+    await writeFile(hookFile(sandbox), hook);
+    expect((await rawGit(sandbox.project, 'push', 'origin', 'main')).code).toBe(0);
+    expect((await rawGit(sandbox.project, 'push', 'origin', 'main')).code).toBe(0);
+  });
+
+  it('goes through when the program writes an empty line first, as Electron does', async () => {
+    const sandbox = await createSandbox();
+    const program = path.join(sandbox.directory, 'electron');
+    await writeScript(program, `printf '\\r\\n'\nexec '${hookRunner.command}' "$@"`);
+    const runner = { command: program, args: hookRunner.args };
+    await ensureHook(sandbox.repo, runner, sandbox.store.hookContext);
+    await commitByHand(sandbox, '.env', `API_SECRET=${FAKE.envValue}`);
+    const blocked = await rawGit(sandbox.project, 'push', 'origin', 'main');
+    expect(blocked.stderr).toContain('file forbidden');
+    await okGit(sandbox.project, 'rm', '-q', '--cached', '.env');
+    await okGit(sandbox.project, 'commit', '-q', '--amend', '--allow-empty', '-m', 'Clean');
+    expect((await rawGit(sandbox.project, 'push', 'origin', 'main')).code).toBe(0);
   });
 
   it('is blocked when the check cannot run', async () => {

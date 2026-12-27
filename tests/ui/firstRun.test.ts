@@ -7,10 +7,15 @@ import { okGit } from '../helpers/sandbox';
 const files = async (folder: string): Promise<string[]> =>
   (await okGit(folder, 'ls-tree', '-r', '--name-only', 'main')).trim().split('\n');
 
+const windows = process.platform === 'win32';
+
 it('leads a new user from the first start to the first send, in French', async () => {
   const test = await launchApp({
     welcomed: false,
-    env: { LANG: 'fr_FR.UTF-8', LANGUAGE: 'fr' },
+    // Windows has its own settings for that, and its keyring is always there.
+    ...(windows
+      ? { settings: { language: 'fr' } }
+      : { env: { LANG: 'fr_FR.UTF-8', LANGUAGE: 'fr' } }),
     // Without a keyring: the tokens stay in memory.
     args: ['--password-store=basic'],
   });
@@ -28,7 +33,7 @@ it('leads a new user from the first start to the first send, in French', async (
     await page.getByLabel('Adresse du site').fill(url);
     await page.getByLabel('J’accepte une connexion non chiffrée').check();
     await page.getByLabel('Jeton d’accès').fill(token);
-    await button('Connecter pour cette session').click();
+    await button(windows ? 'Connecter' : 'Connecter pour cette session').click();
   };
   await connect(home.url, 'wrong-token');
   await page.getByText('Le serveur a refusé la connexion.').waitFor();
@@ -78,7 +83,11 @@ it('leads a new user from the first start to the first send, in French', async (
   await test.page.getByRole('button', { name: 'Ouvrir my shop' }).waitFor();
   await test.page.getByRole('button', { name: 'Paramètres' }).click();
   await test.page.getByRole('tab', { name: 'Comptes' }).click();
-  await test.page.getByText('Jeton à saisir à nouveau').first().waitFor();
+  const again = test.page.getByText('Jeton à saisir à nouveau');
+  if (windows) {
+    await test.page.getByText(home.url).first().waitFor();
+    expect(await again.count()).toBe(0);
+  } else await again.first().waitFor();
 });
 
 it('explains what to do without Git', async () => {

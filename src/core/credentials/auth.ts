@@ -23,6 +23,13 @@ export const ASK_ADDRESS = 'DOUBLEPUSH_ASK_ADDRESS';
 export const ASK_KEY = 'DOUBLEPUSH_ASK_KEY';
 export const ASK_HELPER = 'DOUBLEPUSH_ASK_HELPER';
 
+/**
+ * How Git starts our helper. On Windows, Electron writes an empty line of its own first, where Git
+ * would stop reading: only the lines of the answer are kept.
+ */
+export const helperCommand = (command: string): string =>
+  `f() { ${command} "$@" | while IFS= read -r line; do case $line in *=*) printf '%s\\n' "$line";; esac; done; }; f`;
+
 /** Only our helper answers: neither another one, nor a window, nor a stored password. */
 export const helperOptions = (command: string): string[] => [
   '-c',

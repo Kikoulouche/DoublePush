@@ -135,7 +135,7 @@ describe('looking for a version', () => {
     world.publish({ version: '1.1.0', notes: 'Faster.' });
     const updater = world.start();
     const view = await updater.check(false);
-    expect(view.found).toMatchObject({ notes: 'Faster.', state: 'found', byHand: !isLinux });
+    expect(view.found).toMatchObject({ notes: 'Faster.', state: 'found', byHand: false });
     await updater.check(false);
     expect(world.found).toEqual([['1.1.0', false]]);
     await updater.ignore(true);

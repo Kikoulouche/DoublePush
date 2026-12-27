@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, rename } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Method } from '../../src/app/shared/contract';
 import { okGit } from '../helpers/sandbox';
 import { FAKE } from '../helpers/secrets';
@@ -191,9 +191,7 @@ describe('the application', () => {
     const test = await createService();
     const { id } = await test.add();
     const sending = test.call('project.send', { id, message: 'x' });
-    await vi.waitFor(() => {
-      expect(test.steps.length).toBeGreaterThan(0);
-    });
+    await expect.poll(() => test.steps.length).toBeGreaterThan(0);
     expect(test.service.busy).toBe(true);
     expect((await test.fails('project.send', { id, message: 'y' })).code).toBe('locked');
     expect((await test.call('project.open', { id })).busy).toBe(true);
@@ -207,9 +205,7 @@ describe('the application', () => {
     const test = await createService();
     const { id } = await test.add();
     const sending = test.service.call('project.send', { id, message: 'x' });
-    await vi.waitFor(() => {
-      expect(test.steps.length).toBeGreaterThan(0);
-    });
+    await expect.poll(() => test.steps.length).toBeGreaterThan(0);
     await test.call('project.cancel', { id });
     await sending;
     expect((await test.call('journal.list'))[0]?.outcome).toBe('cancelled');

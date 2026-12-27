@@ -18,10 +18,15 @@ import { pushComplete, pushPublic } from '../../src/core/sync/push';
 import { recordComplete, recordPublic } from '../../src/core/sync/record';
 import { FAKE } from './secrets';
 
-export const hookRunner: HookRunner = {
-  command: process.execPath,
-  args: [fileURLToPath(new URL('../../out/pre-push.mjs', import.meta.url))],
-};
+/** What Git starts: with Node, or with a packaged application when its path is given. */
+function program(flag: string, script: string): HookRunner {
+  const packaged = process.env['DOUBLEPUSH_PROGRAM'];
+  if (packaged) return { command: path.resolve(packaged), args: [flag] };
+  const file = fileURLToPath(new URL(`../../out/${script}`, import.meta.url));
+  return { command: process.execPath, args: [file] };
+}
+export const hookRunner = program('--pre-push-check', 'pre-push.mjs');
+export const credentialHelper = program('--credential-relay', 'credential.mjs');
 
 export interface Output {
   code: number;

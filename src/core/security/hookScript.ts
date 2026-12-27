@@ -19,15 +19,19 @@ export function publicHook(runner: HookRunner, contextFile: string, previous: st
   const command = [runner.command, ...runner.args, contextFile].map(shellQuote).join(' ');
   return `#!/bin/sh
 ${HOOK_MARK}: checks that nothing private is being published.
-refs=$(cat)
+block() {
+  echo 'DoublePush: push blocked, nothing was sent. / Envoi bloqué, rien n'\\''est parti.' >&2
+  exit 1
+}
+refs=$(cat) || block
 feed() { [ -z "$refs" ] || printf '%s\\n' "$refs"; }
 
 # Git for Windows would otherwise rewrite arguments that look like Unix paths.
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
-verdict=$(feed | ${command} "$1" "$2")
-if [ "$verdict" != '${ALLOW}' ]; then
-  echo 'DoublePush: push blocked, nothing was sent. / Envoi bloqué, rien n'\\''est parti.' >&2
-  exit 1
+if [ -n "$refs" ]; then # otherwise Git has nothing to send
+  # On Windows, Electron writes an empty line of its own first.
+  verdict=$(feed | ${command} "$1" "$2" | tr -d '\\r\\n')
+  [ "$verdict" = '${ALLOW}' ] || block
 fi
 unset MSYS_NO_PATHCONV MSYS2_ARG_CONV_EXCL
 

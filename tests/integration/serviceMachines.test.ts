@@ -214,7 +214,8 @@ describe('between Windows and Linux', () => {
 });
 
 describe('the dependencies', () => {
-  it('are offered, and installed only when asked for', async () => {
+  // With a script instead of a program, which Windows would not start.
+  it.skipIf(process.platform === 'win32')('are installed only when asked for', async () => {
     const test = await createService();
     const { id } = await test.add();
     expect(await test.call('project.installers', { id })).toEqual([]);
@@ -263,6 +264,6 @@ describe('the dependencies', () => {
       args: [script],
     });
     expect(await findProgram('uv', 'win32', bin)).toMatchObject({ args: [] });
-    expect(await findProgram('uv', 'win32', path.relative(process.cwd(), bin))).toBeUndefined();
+    expect(await findProgram('uv', 'win32', path.basename(bin))).toBeUndefined();
   });
 });

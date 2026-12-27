@@ -22,6 +22,8 @@ describe('a .env file', () => {
     ['a deep folder', '', 'apps/api/.env.production'],
   ])('goes to the private side only, with %s', async (_, gitignore, file) => {
     const sandbox = await createSandbox({ gitignore });
+    // On Windows, both names are the same file, and it would keep the first one.
+    if (file === '.ENV') await sandbox.remove('.env');
     await sandbox.write(file, `API_SECRET=${FAKE.envValue}\n`);
 
     expect((await sandbox.commitPublic()).status).toBe('committed');

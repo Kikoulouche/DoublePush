@@ -1,12 +1,12 @@
 # What is tested
 
-Last full run: December 2026, version 0.1.0-beta.1, on Linux.
+Last full run: December 2026, version 0.1.0-beta.1, on Linux and on Windows Server 2025.
 
-**In short:** on Linux, every check below passes, with temporary projects and made-up secrets. **On a real Windows computer, nothing has been verified yet.** Nobody has used DoublePush for their daily work yet.
+**In short:** every check below passes on Linux, with temporary projects and made-up secrets. The engine and the window are also tested on the Windows machines of GitHub. **Nobody has tried DoublePush on a real Windows computer yet.** Nobody has used DoublePush for their daily work yet.
 
 ## What was not verified
 
-- **Windows**: the installer was installed, updated and removed under Wine, without starting the application. The rules for line endings, capitals and names are tested on Linux, with the settings of Git for Windows.
+- **Windows on a real computer**: the application, its engine and the start of its packaged program by Git are tested on the machines of GitHub. The installer was only installed, updated and removed under Wine. Tests that need a disk that tells capitals apart, a script as a program or execution bits are skipped on Windows, and half as many points of interruption are tried when work is received.
 - **GitHub itself**: the tests use a server that imitates it, written from its documentation. Forgejo is tested with the real program.
 - **An update from a real release**: tested between two real AppImages, from a local server.
 - **The packages for Linux on a real desktop**: tried in containers, on a virtual screen, except the AppImage, tried on a real system.
@@ -28,7 +28,7 @@ Last full run: December 2026, version 0.1.0-beta.1, on Linux.
 | One server down out of two, both ways, then a new try                                        | `integration/sendFailures`                               |
 | Nothing to send on one side                                                                  | `integration/complete`                                   |
 | A history that mixes private and public files, then the way back                             | `integration/setupMixed`                                 |
-| Windows to Linux and back, without a false change                                            | `integration/platforms` (on Linux only so far)           |
+| Windows to Linux and back, without a false change                                            | `integration/platforms`                                  |
 | A conflict on a `.env`                                                                       | `integration/conflicts`                                  |
 | A private repository that became public receives nothing                                     | `integration/sendFailures`, `real/forgejo`               |
 | The local AI receives no private file                                                        | `integration/ai`                                         |

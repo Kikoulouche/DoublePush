@@ -1,4 +1,4 @@
-import { appendFile, mkdir, rename, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, rename, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { assertNotLinked } from '../../src/core/security/destination';
@@ -259,11 +259,23 @@ describe('the state of the project', () => {
     // A process that no longer exists.
     await writeFile(store.lock, JSON.stringify({ pid: 2 ** 30, token: 'x', at: Date.now() }));
     await expect(withLock(store.lock, () => Promise.resolve('done'))).resolves.toBe('done');
-    // An unreadable lock is never stolen.
+    // An unreadable lock may be one that is being written.
     await writeFile(store.lock, '');
     await appendFile(store.lock, '{');
     await expect(withLock(store.lock, () => Promise.resolve())).rejects.toMatchObject({
       code: 'locked',
     });
+    // That does not last: this one was cut short by a crash.
+    const before = new Date(Date.now() - 120_000);
+    await utimes(store.lock, before, before);
+    await expect(withLock(store.lock, () => Promise.resolve('done'))).resolves.toBe('done');
+  });
+
+  it.runIf(process.platform === 'win32')('is not fooled by a number used again', async () => {
+    const { store } = await createSandbox();
+    const pipe = '\\\\.\\pipe\\doublepush-lock-gone';
+    const lock = { pid: process.pid, token: 'x', at: Date.now(), pipe };
+    await writeFile(store.lock, JSON.stringify(lock));
+    await expect(withLock(store.lock, () => Promise.resolve('done'))).resolves.toBe('done');
   });
 });
