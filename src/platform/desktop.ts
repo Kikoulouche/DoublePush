@@ -6,7 +6,3 @@
 export const KEYRING_SWITCH = ['password-store', 'gnome-libsecret'] as const;
 
 export const needsKeyringSwitch = (platform = process.platform): boolean => platform === 'linux';
-
-/** The file to start again: inside an AppImage, the program itself lives in a temporary place. */
-export const executable = (env: NodeJS.ProcessEnv = process.env): string =>
-  (process.platform === 'linux' ? env['APPIMAGE'] : undefined) ?? process.execPath;

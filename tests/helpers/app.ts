@@ -84,6 +84,8 @@ export async function launchApp(options: AppOptions = {}): Promise<TestApp> {
     const app = await _electron.launch({
       executablePath: electron,
       args: [...(options.args ?? []), ROOT],
+      // As for the user: DoublePush does not start without it.
+      chromiumSandbox: true,
       env,
     });
     if (options.windowless) return { app, page: undefined as unknown as Page };

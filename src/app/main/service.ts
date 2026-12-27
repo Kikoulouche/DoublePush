@@ -73,8 +73,10 @@ import {
   type SideResult,
 } from '../../core/sync/send';
 import type { Program } from '../../platform/programs';
+import type { Installation } from '../../platform/installation';
 import { findTools, toolProgram, type ToolKind } from '../../platform/tools';
 import { Accounts, GITHUB_URL } from '../../services/accounts';
+import type { UpdateSource } from '../../services/updates';
 import { isRepositoryName, repositoryOf, type Repository } from '../../services/provider';
 import {
   inputs,
@@ -100,6 +102,7 @@ import {
   type SideView,
   type StartInfo,
   type StepEvent,
+  type UpdateView,
 } from '../shared/contract';
 import { translate, type TextKey } from '../../i18n';
 import {
@@ -124,6 +127,7 @@ import { exportBeforeSend, forgetDatabase } from './features/database';
 import type { Handlers, Host } from './features/host';
 import { Journal } from './journal';
 import { SettingsFile } from './settings';
+import { Updater } from './updater';
 
 /** What only the desktop can do. Replaced in the tests. */
 export interface Desktop {
@@ -146,6 +150,8 @@ export interface Desktop {
   saveDocument(name: string, content: string): Promise<boolean>;
   /** The user is looking at the application: it tells things by itself. */
   isFocused(): boolean;
+  /** Closes the application, installs what waits, and starts it again. */
+  restart(): void;
   /** false: this system does not show notifications. */
   notify(title: string, text: string, project?: { id: string; name: string }): boolean;
 }
@@ -162,6 +168,10 @@ export interface ServiceOptions {
   systemLanguage: 'fr' | 'en';
   desktop: Desktop;
   onStep(event: StepEvent): void;
+  /** How this copy was installed, and where the newer ones are. */
+  installation: Installation;
+  updates: UpdateSource;
+  onUpdate(view: UpdateView): void;
   /** Something changed in the list of projects, as it was last seen. */
   onProjects?(projects: ProjectSummary[]): void;
   accounts?: (secrets: SecretStore) => Accounts;
@@ -234,6 +244,7 @@ export class Service {
   private readonly waiting = new Map<string, number>();
   private readonly reminded = new Map<string, number>();
   private readonly handlers: Handlers;
+  readonly updater: Updater;
 
   constructor(options: ServiceOptions) {
     this.options = options;
@@ -254,6 +265,18 @@ export class Service {
     this.journal = new Journal(dataDirectory);
     this.accounts = options.accounts?.(watched) ?? new Accounts(configDirectory, watched);
     this.context = { dataDirectory, deny: new DenyList(), runner };
+    this.updater = new Updater({
+      version: options.version,
+      installation: options.installation,
+      source: options.updates,
+      directory: path.join(dataDirectory, 'updates'),
+      settings: this.settings,
+      failure: (error) => this.failure(error),
+      onFound: (version, isReady) => this.announceVersion(version, isReady),
+      onChange: (view) => {
+        options.onUpdate(view);
+      },
+    });
     this.handlers = { ...this.own, ...featureHandlers(this.host(watched)) };
     // Before anything else: folders left half changed by a crash come back as they were.
     this.restored = this.recoverAll();
@@ -268,6 +291,8 @@ export class Service {
       secrets,
       accounts: this.accounts,
       desktop: this.options.desktop,
+      updater: this.updater,
+      isBusy: () => this.busy,
       record: (id) => this.record(id),
       open: (id) => this.open(id),
       exclusive: (id, operation) => this.exclusive(id, operation),
@@ -717,6 +742,14 @@ export class Service {
     } catch {
       // What was done does not depend on it.
     }
+  }
+
+  private async announceVersion(version: string, isReady: boolean): Promise<void> {
+    const { quietHours } = await this.settings.read();
+    // The page says it too.
+    if (this.options.desktop.isFocused() || isQuiet(quietHours)) return;
+    const key = isReady ? 'notify.update.ready' : 'notify.update.found';
+    this.options.desktop.notify('DoublePush', translate(await this.language(), key, { version }));
   }
 
   // --- Near the clock -----------------------------------------------------------------------

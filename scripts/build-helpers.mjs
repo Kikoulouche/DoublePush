@@ -10,7 +10,7 @@ const programs = {
   credential: '../src/core/credentials/helperMain.ts',
 };
 
-await build({
+export const result = await build({
   entryPoints: Object.fromEntries(
     Object.entries(programs).map(([name, file]) => [
       name,
@@ -20,6 +20,7 @@ await build({
   outdir: fileURLToPath(new URL('../out', import.meta.url)),
   outExtension: { '.js': '.mjs' },
   bundle: true,
+  metafile: true,
   platform: 'node',
   format: 'esm',
   target: 'node22',

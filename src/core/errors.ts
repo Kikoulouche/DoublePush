@@ -54,7 +54,9 @@ export type ErrorCode =
   | 'ai-failed'
   | 'tag-exists'
   | 'release-unsent'
-  | 'release-exists';
+  | 'release-exists'
+  | 'update-corrupt'
+  | 'update-failed';
 
 /** An error the interface can translate: the code is stable, the message is for developers. */
 export class DoublePushError extends Error {

@@ -12,11 +12,12 @@ import {
   shell,
 } from 'electron';
 import { readFile, stat, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { translate, type Language, type TextKey } from '../../i18n';
 import { AT_LOGIN, isAutostarted, setAutostart } from '../../platform/autostart';
-import { executable } from '../../platform/desktop';
+import type { Installation } from '../../platform/installation';
 import { hasNotificationArea } from '../../platform/notificationArea';
 import { configDirectory, dataDirectory } from '../../platform/paths';
 import { openProgram } from '../../platform/tools';
@@ -29,12 +30,16 @@ import { isOwnPage, ORIGIN, SCHEME, servePage } from './pages';
 import { Service } from './service';
 import { SettingsFile } from './settings';
 import { TrayIcon, type TrayActions } from './tray';
+import { UPDATE_SOURCE } from './updateSource';
+import { keepBeforeUpgrade } from './upgrade';
 
 const file = (name: string): string => fileURLToPath(new URL(name, import.meta.url));
 const MAXIMUM_CERTIFICATE = 65_536;
 const MAXIMUM_DOCUMENT = 1_000_000;
 /** How often the servers are asked whether they are ahead, and reminders are looked at. */
 const WATCH = 30 * 60_000;
+/** How often a new version of DoublePush is looked for. */
+const UPDATES = 12 * 3_600_000;
 
 const JSON_FILES = [{ name: 'JSON', extensions: ['json'] }];
 
@@ -94,10 +99,13 @@ function closeSession(): void {
   });
 }
 
-export async function startApplication(): Promise<void> {
+export async function startApplication({ kind, executable }: Installation): Promise<void> {
   closeSession();
   Menu.setApplicationMenu(null);
   const own = app.isPackaged ? [] : [app.getAppPath()];
+  const directories = { configDirectory: configDirectory(), dataDirectory: dataDirectory() };
+  // It will be tried again: not being able to copy must not keep anyone from sending.
+  await keepBeforeUpgrade({ ...directories, version: app.getVersion() }).catch(() => undefined);
   const settingsFile = new SettingsFile(configDirectory());
   const readSettings = (): Promise<Settings> => settingsFile.read().catch(() => DEFAULTS);
   const text = async (key: TextKey): Promise<string> => {
@@ -108,6 +116,8 @@ export async function startApplication(): Promise<void> {
   const { store, tokens } = await openSecretStore(configDirectory(), safeStorage);
   let window: BrowserWindow | undefined;
   let quitting = false;
+  let restarting = false;
+  let installing = false;
 
   const choose = async (options: Electron.OpenDialogOptions): Promise<string | undefined> => {
     const { canceled, filePaths } = await (window
@@ -133,13 +143,15 @@ export async function startApplication(): Promise<void> {
   };
 
   const service = new Service({
-    dataDirectory: dataDirectory(),
-    configDirectory: configDirectory(),
+    ...directories,
     secrets: store,
     tokens,
-    runner: { command: executable(), args: [...own, '--pre-push-check'] },
-    credentialHelper: { command: executable(), args: [...own, '--credential-relay'] },
+    runner: { command: executable, args: [...own, '--pre-push-check'] },
+    credentialHelper: { command: executable, args: [...own, '--credential-relay'] },
     version: app.getVersion(),
+    installation: { kind, executable },
+    updates: UPDATE_SOURCE,
+    onUpdate: (view) => window?.webContents.send('doublepush:update', view),
     systemLanguage: systemLanguage(),
     desktop: {
       chooseFolder: async (start) =>
@@ -208,6 +220,14 @@ export async function startApplication(): Promise<void> {
         if (problem !== '') throw new Error(problem);
       },
       openLink: (url) => shell.openExternal(url),
+      restart: () => {
+        restarting = true;
+        quitting = true;
+        // Once the page has its answer.
+        setTimeout(() => {
+          app.quit();
+        }, 100);
+      },
     },
     onStep: (event) => window?.webContents.send('doublepush:step', event),
     onProjects: (projects) => {
@@ -223,7 +243,7 @@ export async function startApplication(): Promise<void> {
   /** Closing the window hides it: what the user chose, where an icon can bring it back. */
   let hides = false;
   const loginCommand = [...own, AT_LOGIN];
-  const loginItem = { path: executable(), args: loginCommand };
+  const loginItem = { path: executable, args: loginCommand };
 
   const refreshTray = async (): Promise<void> => {
     if (!tray) return;
@@ -259,7 +279,7 @@ export async function startApplication(): Promise<void> {
     else
       await setAutostart(
         path.dirname(configDirectory()),
-        settings.launchAtLogin ? [executable(), ...loginCommand] : null,
+        settings.launchAtLogin ? [executable, ...loginCommand] : null,
       );
   };
 
@@ -353,6 +373,21 @@ export async function startApplication(): Promise<void> {
   app.on('window-all-closed', () => {
     app.quit();
   });
+  // Everything is closed: the only moment when a version that waits takes the place of this one.
+  app.on('will-quit', (event) => {
+    if (installing || service.busy || !service.updater.isReady) return;
+    event.preventDefault();
+    installing = true;
+    void service.updater.install(restarting).then(async (startsByItself) => {
+      if (restarting && !startsByItself) {
+        app.releaseSingleInstanceLock();
+        await openProgram({ file: executable, args: own }, { cwd: homedir() }).catch(
+          () => undefined,
+        );
+      }
+      app.exit(0);
+    });
+  });
 
   const settings = await readSettings();
   // Turned off in the settings of the system: ours must say so.
@@ -370,4 +405,10 @@ export async function startApplication(): Promise<void> {
   };
   setTimeout(watch, atLogin ? 20_000 : WATCH / 6);
   setInterval(watch, WATCH);
+
+  const lookForUpdates = (): void => {
+    void service.updater.check(false).catch(() => undefined);
+  };
+  setTimeout(lookForUpdates, atLogin ? 60_000 : 10_000);
+  setInterval(lookForUpdates, UPDATES);
 }

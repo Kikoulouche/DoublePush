@@ -103,6 +103,15 @@ export const aiSchema = z.strictObject({
 });
 export type AiSettings = z.infer<typeof aiSchema>;
 
+/** New versions of DoublePush. */
+export const updatesSchema = z.strictObject({
+  /** automatic: downloaded without asking, and installed when the application closes. */
+  mode: z.enum(['automatic', 'notify', 'never']),
+  channel: z.enum(['stable', 'beta']),
+  /** The version the user does not want to hear about. */
+  ignored: line(60).nullable(),
+});
+
 /** What the page can change directly. */
 const globalShape = {
   language: z.enum(['system', 'fr', 'en']),
@@ -137,6 +146,7 @@ const globalShape = {
   closeToTray: z.boolean(),
   launchAtLogin: z.boolean(),
   ai: aiSchema,
+  updates: updatesSchema,
   /** In days. null: backups are kept until the user deletes them. */
   backupDays: z.number().int().min(7).max(3650).nullable(),
   /** The first-run assistant went to its end. */

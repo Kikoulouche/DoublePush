@@ -94,7 +94,6 @@ Chaque choix non imposé par le cahier des charges est noté ici, avec sa raison
 - **Le journal garde 300 opérations**, sans secret. « Copier le rapport » retire aussi les noms de projets, les chemins et les adresses.
 - **Les listes longues s'affichent par morceaux**, pour rester fluides.
 - **Tests de la vraie fenêtre** : Vitest et `playwright-core`, pour partager les outils des autres tests. Sous Linux, `scripts/virtual-screen.sh` les fait tourner sur un écran et un bus privés : ni le bureau ni le trousseau de l'utilisateur ne sont touchés.
-- **Pas encore affiché, car pas encore fait** : canal de mise à jour (phase 8).
 
 ## Personnalisation
 
@@ -161,3 +160,20 @@ Chaque choix non imposé par le cahier des charges est noté ici, avec sa raison
 - GitHub est testé avec un faux serveur, à partir de sa documentation. Forgejo l'est avec un vrai serveur temporaire.
 - Le cycle entre Windows et Linux est testé sous Linux, avec les réglages de Git pour Windows. Il reste à confirmer sur un vrai Windows.
 - Les choix faits dans un conflit sont oubliés si l'application se ferme avant la fin. Les conflits, eux, sont retrouvés.
+
+## Paquets et mises à jour
+
+- **La mise à jour est écrite pour DoublePush**, sans `electron-updater`. Pour une AppImage, ce module supprime l'ancien fichier avant de poser le nouveau : une coupure à ce moment laisse sans application. Ici, le nouveau fichier est copié à côté, vérifié, puis prend la place de l'ancien en une seule étape.
+- **Le nom de l'AppImage ne change pas**, même s'il contient un ancien numéro : les hooks des projets et le lancement automatique mènent à ce fichier.
+- **Vérification** : taille et empreinte SHA-256 publiées par GitHub, à la réception puis juste avant l'installation. Sans empreinte, le remplacement automatique n'est pas proposé. Cela protège d'un fichier abîmé ou changé en route, pas d'un vol du compte GitHub.
+- **Installation à la fermeture seulement**, et jamais si une opération est en cours. Une installation qui n'aboutit pas est signalée au démarrage suivant, et n'est pas retentée toute seule.
+- **deb, rpm, pacman, AUR et version portable** : DoublePush prévient et donne la commande, sans toucher aux fichiers.
+- **Par défaut, DoublePush prévient seulement.** Une bêta installée propose les bêtas suivantes, même sur le canal stable.
+- **La version portable de Windows est une archive zip**, et non le format « portable » d'electron-builder : celui-ci s'extrait dans un dossier temporaire, et Git ne pourrait plus lancer le contrôle avant un envoi.
+- **DoublePush refuse de démarrer sans bac à sable.** Le lanceur AppImage le désactive sans rien dire quand le système le refuse : l'application explique alors pourquoi, et conseille le paquet de la distribution.
+- **AppImage** : les variables ajoutées par son lanceur sont retirées, sinon Git, l'éditeur et le terminal chargeraient les bibliothèques de DoublePush.
+- **Verrous d'Electron** : le programme livré ne peut servir ni de Node, ni être inspecté, ni charger un autre code que le sien.
+- **Avant un changement de version**, les réglages et les fiches des projets sont copiés dans `avant-mise-a-jour` (5 copies gardées). Les jetons n'y sont jamais.
+- **Git 2.40 est exigé par les paquets** : l'installation est refusée là où Git est trop ancien, plutôt que l'application au démarrage.
+- **Paquet pacman d'une bêta** : passer de la bêta à la version finale affiche « downgrading », à cause de la façon dont electron-builder écrit le numéro. L'installation se fait quand même. Les recettes AUR n'ont pas ce défaut.
+- **x64 seulement** : rien n'a pu être essayé sur ARM64.

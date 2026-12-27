@@ -15,6 +15,8 @@ export default defineConfig({
     target: 'chrome140',
     // The content policy refuses files written inside others.
     assetsInlineLimit: 0,
+    // It is read from the disk, not from a network.
+    chunkSizeWarningLimit: 2000,
     modulePreload: { polyfill: false },
   },
 });

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.kikoulouche.DoublePush</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>DoublePush</name>
+  <summary>Send a project in full to a private repository, and clean to a public one</summary>
+  <summary xml:lang="fr">Envoie un projet en entier vers un dépôt privé, et propre vers un dépôt public</summary>
+  <description>
+    <p>One button sends the whole project, secrets included, to a private repository, and a clean version of it to a public one.</p>
+    <p xml:lang="fr">Un seul bouton envoie le projet complet, secrets compris, vers un dépôt privé, et une version propre vers un dépôt public.</p>
+    <p>Several independent checks keep private files from ever being published, even when the push comes from another program.</p>
+    <p xml:lang="fr">Plusieurs contrôles indépendants empêchent les fichiers privés d’être publiés, même quand l’envoi vient d’un autre logiciel.</p>
+  </description>
+  <developer id="io.github.kikoulouche">
+    <name>Kikoulouche</name>
+  </developer>
+  <launchable type="desktop-id">doublepush.desktop</launchable>
+  <url type="homepage">https://github.com/Kikoulouche/DoublePush</url>
+  <url type="bugtracker">https://github.com/Kikoulouche/DoublePush/issues</url>
+  <categories>
+    <category>Development</category>
+    <category>RevisionControl</category>
+  </categories>
+  <branding>
+    <color type="primary" scheme_preference="light">#dfe9ec</color>
+    <color type="primary" scheme_preference="dark">#10272e</color>
+  </branding>
+  <content_rating type="oars-1.1" />
+</component>

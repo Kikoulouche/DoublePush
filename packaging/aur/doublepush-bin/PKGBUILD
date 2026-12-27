@@ -1,0 +1,27 @@
+# Maintainer: Kikoulouche <98749237+Kikoulouche@users.noreply.github.com>
+# The version and the sums are written by scripts/aur.mjs.
+pkgname=doublepush-bin
+_version=0.0.1
+pkgver=${_version/-/}
+pkgrel=1
+pkgdesc='Send a project in full to a private repository, and clean to a public one'
+arch=(x86_64)
+url='https://github.com/Kikoulouche/DoublePush'
+license=(MIT)
+depends=('git>=2.40' gtk3 libnotify nss mesa alsa-lib libxtst at-spi2-core libsecret xdg-utils)
+optdepends=('kwallet: keep the tokens on KDE' 'gnome-keyring: keep the tokens on GNOME')
+provides=("doublepush=$pkgver")
+conflicts=(doublepush)
+options=(!strip !debug)
+source=("$url/releases/download/v$_version/DoublePush-$_version-x64.pkg.tar.zst")
+sha256sums=('SKIP')
+
+package() {
+  cp -a opt usr "$pkgdir/"
+  echo aur > "$pkgdir/opt/DoublePush/resources/package-type"
+  # Only used where the kernel refuses the usual sandbox.
+  chmod 4755 "$pkgdir/opt/DoublePush/chrome-sandbox"
+  mkdir -p "$pkgdir/usr/bin"
+  ln -s /opt/DoublePush/doublepush "$pkgdir/usr/bin/doublepush"
+  install -Dm644 opt/DoublePush/resources/LICENSE.txt "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

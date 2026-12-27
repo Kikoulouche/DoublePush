@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import type { Bridge, StepEvent } from '../shared/contract';
+import type { Bridge, StepEvent, UpdateView } from '../shared/contract';
 
 type Wanted = Parameters<Parameters<Bridge['onOpen']>[0]>[0];
 /** Asked for while the page was still being built: given to it once it listens. */
@@ -19,6 +19,13 @@ const bridge: Bridge = {
     };
     ipcRenderer.on('doublepush:step', relay);
     return () => ipcRenderer.off('doublepush:step', relay);
+  },
+  onUpdate: (listener) => {
+    const relay = (_: IpcRendererEvent, view: UpdateView): void => {
+      listener(view);
+    };
+    ipcRenderer.on('doublepush:update', relay);
+    return () => ipcRenderer.off('doublepush:update', relay);
   },
   onOpen: (listener) => {
     onWanted = listener;

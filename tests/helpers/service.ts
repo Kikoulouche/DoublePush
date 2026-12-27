@@ -9,7 +9,10 @@ import type {
   Outputs,
   ProjectDetails,
   StepEvent,
+  UpdateView,
 } from '../../src/app/shared/contract';
+import type { Installation } from '../../src/platform/installation';
+import { localSource, type UpdateSource } from '../../src/services/updates';
 import { createFolder, type Folder } from './folder';
 import { startForge, type Forge } from './forge';
 import { hookRunner } from './sandbox';
@@ -26,6 +29,7 @@ export interface DesktopWorld {
   /** Files the user would attach to a version. */
   files: string[];
   startFolders: (string | undefined)[];
+  restarts: number;
 }
 
 /** The whole application but its window, with two hosting services. */
@@ -40,6 +44,10 @@ export interface TestService {
   desktop: Desktop;
   /** What the desktop was asked, and what it will answer. */
   world: DesktopWorld;
+  /** Used at the next start. */
+  installation: Installation;
+  updates: UpdateSource;
+  updateViews: UpdateView[];
   call: <M extends Method>(method: M, input?: Input<M>) => Promise<Outputs[M]>;
   fails: <M extends Method>(method: M, input?: Input<M>) => Promise<Failure>;
   accounts: { home: string; site: string };
@@ -70,6 +78,7 @@ export async function createService(
     program: undefined,
     files: [],
     startFolders: [],
+    restarts: 0,
   };
   const desktop: Desktop = {
     chooseFolder: (first) => {
@@ -88,6 +97,9 @@ export async function createService(
       return Promise.resolve(true);
     },
     isFocused: () => world.focused,
+    restart: () => {
+      world.restarts += 1;
+    },
     notify: (title, text) => {
       world.notified.push([title, text]);
       return true;
@@ -106,6 +118,11 @@ export async function createService(
       return Promise.resolve();
     },
   };
+  const updateViews: UpdateView[] = [];
+  const about: Pick<TestService, 'installation' | 'updates'> = {
+    installation: { kind: 'source', executable: process.execPath },
+    updates: localSource('http://127.0.0.1:9'),
+  };
   const start = (): Service =>
     new Service({
       dataDirectory: folder.context.dataDirectory,
@@ -118,6 +135,8 @@ export async function createService(
       systemLanguage: 'en',
       desktop,
       onStep: (event) => steps.push(event),
+      ...about,
+      onUpdate: (view) => updateViews.push(view),
     });
 
   const test: TestService = {
@@ -130,6 +149,19 @@ export async function createService(
     opened,
     desktop,
     world,
+    updateViews,
+    get installation() {
+      return about.installation;
+    },
+    set installation(value) {
+      about.installation = value;
+    },
+    get updates() {
+      return about.updates;
+    },
+    set updates(value) {
+      about.updates = value;
+    },
     call: async <M extends Method>(method: M, input?: Input<M>) => {
       const answer = await test.service.call(method, input);
       if ('failure' in answer) throw new Error(`${method}: ${JSON.stringify(answer.failure)}`);

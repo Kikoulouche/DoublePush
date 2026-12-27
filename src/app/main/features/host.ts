@@ -17,6 +17,7 @@ import type {
 } from '../../shared/contract';
 import type { Desktop } from '../service';
 import type { SettingsFile } from '../settings';
+import type { Updater } from '../updater';
 
 export type Handlers = { [M in Method]: (input: Input<M>) => Promise<Outputs[M]> };
 
@@ -26,6 +27,9 @@ export interface Host {
   readonly secrets: SecretStore;
   readonly accounts: Accounts;
   readonly desktop: Desktop;
+  readonly updater: Updater;
+  /** Leaving now would interrupt something. */
+  isBusy(): boolean;
   record(id: string): Promise<ProjectRecord>;
   open(id: string): Promise<Project>;
   /** One operation at a time on a project. */

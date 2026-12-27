@@ -7,7 +7,7 @@ import type { Settings, ThemeFile } from '../shared/schema';
 import { combination, SHORTCUT_ACTIONS, type ShortcutAction } from '../shared/shortcuts';
 import { BUILT_IN, COLORS, themeOf, type BuiltIn } from '../shared/theme';
 import { call, failureOf } from './api';
-import { Context, type AppContext, type Route } from './context';
+import { Context, useApp, type AppContext, type Route } from './context';
 import { AddProject, ConnectPublic } from './pages/add';
 import { GroupSend } from './pages/groupSend';
 import { JournalPage } from './pages/journal';
@@ -15,6 +15,7 @@ import { ProjectPage } from './pages/project';
 import { ProjectsPage } from './pages/projects';
 import { RecoverProject } from './pages/recover';
 import { SettingsPage } from './pages/settings';
+import { useUpdates } from './pages/updates';
 import { Welcome } from './pages/welcome';
 import { Icon, type IconName } from './ui';
 
@@ -248,6 +249,7 @@ function Shell({
               </button>
             );
           })}
+          <NewVersion />
         </nav>
         <main className="relative min-w-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-5xl space-y-6 px-8 py-7">
@@ -263,6 +265,25 @@ function Shell({
         )}
       </div>
     </Context>
+  );
+}
+
+/** Discreet, and always in the same place, until the user deals with it or ignores it. */
+function NewVersion(): ReactNode {
+  const { t, go } = useApp();
+  const found = useUpdates().view?.found;
+  if (!found || found.ignored) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        go({ page: 'settings', section: 'updates' });
+      }}
+      className="mt-auto rounded-dp border border-edge bg-raised px-3 py-2 text-left text-ink"
+    >
+      <span className="block text-[0.93rem] text-soft">{t('updates.title')}</span>
+      <span className="font-semibold">{t('updates.nav', { version: found.version })}</span>
+    </button>
   );
 }
 
@@ -304,6 +325,6 @@ function Page({ route }: { route: Route }): ReactNode {
     case 'journal':
       return <JournalPage />;
     case 'settings':
-      return <SettingsPage first={route.section} />;
+      return <SettingsPage key={route.section} first={route.section} />;
   }
 }

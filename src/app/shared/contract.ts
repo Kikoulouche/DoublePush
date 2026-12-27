@@ -19,9 +19,8 @@ import type { ExportFile } from '../../core/database/export';
 import type { EnvExample } from '../../core/projects/envExample';
 import type { CommitFile, FileVersion } from '../../core/projects/versions';
 import type { Versions as VersionList } from '../../core/release/versions';
+import type { InstallKind } from '../../platform/installation';
 import type { Release } from '../../services/provider';
-
-export type { Release };
 import {
   automationSchema,
   changeSchema,
@@ -45,7 +44,7 @@ const toolKind = z.enum(['editor', 'terminal']);
 const byId = z.strictObject({ id });
 const nothing = z.undefined();
 
-export type { Settings };
+export type { Release, Settings };
 
 const publicChoice = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('none') }),
@@ -111,6 +110,17 @@ export const inputs = {
   }),
   'app.projectsFolder': z.strictObject({ action: z.enum(['choose', 'forget']) }),
   'app.notify': nothing,
+
+  'updates.state': nothing,
+  'updates.check': nothing,
+  'updates.download': nothing,
+  /** Stops the download, or drops what was downloaded. */
+  'updates.cancel': nothing,
+  'updates.ignore': z.strictObject({ ignored: z.boolean() }),
+  /** Closes the application, installs the version that waits, and starts again. */
+  'updates.restart': nothing,
+  /** Opens the page of the version that was found. */
+  'updates.page': nothing,
 
   'theme.import': nothing,
   'theme.export': customThemeSchema.omit({ id: true }),
@@ -308,6 +318,25 @@ export interface StartInfo {
   tokens: 'protected' | 'session';
   /** Folders put back as they were after an interrupted setup. */
   restored: string[];
+}
+
+export interface UpdateView {
+  kind: InstallKind;
+  checking: boolean;
+  /** When the last answer came. null: not since the application started. */
+  checkedAt: number | null;
+  failure: Failure | null;
+  found: {
+    version: string;
+    notes: string;
+    size: number | null;
+    /** The user has to install it: another program manages these files, or they cannot be changed. */
+    byHand: boolean;
+    ignored: boolean;
+    state: 'found' | 'downloading' | 'ready';
+    /** From 0 to 1. */
+    progress: number;
+  } | null;
 }
 
 export interface AccountView {
@@ -569,6 +598,13 @@ export interface Outputs {
   'app.projectsFolder': Settings;
   /** false: this system does not show any. */
   'app.notify': boolean;
+  'updates.state': UpdateView;
+  'updates.check': UpdateView;
+  'updates.download': UpdateView;
+  'updates.cancel': UpdateView;
+  'updates.ignore': Settings;
+  'updates.restart': null;
+  'updates.page': null;
   'theme.import': ThemeFile | null;
   'theme.export': boolean;
   'profile.export': boolean;
@@ -671,4 +707,5 @@ export interface Bridge {
   onStep(listener: (event: StepEvent) => void): () => void;
   /** The user chose a project near the clock, or in a notification. */
   onOpen(listener: (project: { id: string; name: string }) => void): () => void;
+  onUpdate(listener: (view: UpdateView) => void): () => void;
 }

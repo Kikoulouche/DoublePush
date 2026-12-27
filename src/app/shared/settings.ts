@@ -45,6 +45,7 @@ export const DEFAULTS: Settings = {
     timeout: 120,
     accepted: null,
   },
+  updates: { mode: 'notify', channel: 'stable', ignored: null },
   backupDays: null,
   welcomed: false,
   exclusions: [...DEFAULT_EXCLUSIONS],
@@ -114,6 +115,7 @@ export const SECTIONS = {
     'launchAtLogin',
     'backupDays',
   ],
+  updates: ['updates'],
 } as const satisfies Record<string, readonly (keyof Settings)[]>;
 export type SectionName = keyof typeof SECTIONS;
 export const SECTION_NAMES = Object.keys(SECTIONS) as SectionName[];

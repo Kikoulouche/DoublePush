@@ -13,6 +13,7 @@
     "start": "npm run build && electron .",
     "build": "node scripts/build-app.mjs",
     "build:helpers": "node scripts/build-helpers.mjs",
+    "package": "node scripts/package.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/app/renderer",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -21,6 +22,8 @@
     "test:ui": "sh scripts/virtual-screen.sh node node_modules/vitest/vitest.mjs run --config vitest.ui.config.ts",
     "test:forgejo": "node scripts/test-forgejo.mjs",
     "test:databases": "node scripts/test-databases.mjs",
+    "test:packages": "node scripts/test-packages.mjs dist",
+    "test:update": "node scripts/test-update.mjs",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test"
   },
   "dependencies": {
@@ -34,6 +37,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
     "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
@@ -47,5 +51,13 @@
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
   },
-  "main": "out/main.mjs"
+  "main": "out/main.mjs",
+  "overrides": {
+    "minimatch@^10.2.5": "^11.0.27",
+    "minimatch@^9.0.3": "^11.0.27",
+    "semver@~7.7.3": "^7.8.6",
+    "tar@^7.5.7": "^8.2.1"
+  },
+  "desktopName": "doublepush.desktop",
+  "homepage": "https://github.com/Kikoulouche/DoublePush"
 }

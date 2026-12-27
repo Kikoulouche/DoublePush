@@ -47,7 +47,7 @@ it('gives the page nothing but its three functions', async () => {
   }, outside);
   expect(seen).toEqual({
     names: [],
-    bridge: ['call', 'onOpen', 'onStep'],
+    bridge: ['call', 'onOpen', 'onStep', 'onUpdate'],
     network: 'refused',
     evaluation: 'refused',
     read: 'refused',

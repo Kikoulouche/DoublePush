@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=DoublePush
+GenericName=Git client
+GenericName[fr]=Client Git
+Comment=Send a project in full to a private repository, and clean to a public one
+Comment[fr]=Envoie un projet en entier vers un dépôt privé, et propre vers un dépôt public
+Exec=/opt/DoublePush/doublepush %U
+Icon=doublepush
+Terminal=false
+StartupWMClass=doublepush
+Categories=Development;RevisionControl;
+Keywords=git;backup;github;forgejo;push;
+Keywords[fr]=git;sauvegarde;github;forgejo;dépôt;

@@ -12,6 +12,13 @@ export interface HttpResponse {
 
 const MAXIMUM_ANSWER = 20 * 1024 * 1024;
 
+/** The usual authorities, those installed on this system, as Git does, and the one added. */
+export const authorities = (added?: string): string[] => [
+  ...tls.rootCertificates,
+  ...tls.getCACertificates('system'),
+  ...(added === undefined ? [] : [added]),
+];
+
 /**
  * A minimal JSON client. Redirections are not followed: a renamed repository answers with one,
  * and the answer would then be about another repository.
@@ -120,7 +127,7 @@ export class JsonClient {
             AbortSignal.timeout(seconds * 1000),
             ...(signal ? [signal] : []),
           ]),
-          ...(secure ? { ca: this.authorities() } : {}),
+          ...(secure ? { ca: authorities(this.authority) } : {}),
         },
         (response) => {
           const chunks: Buffer[] = [];
@@ -146,12 +153,6 @@ export class JsonClient {
       request.on('error', fail);
       request.end(content);
     });
-  }
-
-  /** The usual authorities, those installed on this system, as Git does, and the one added. */
-  private authorities(): string[] {
-    const extra = this.authority === undefined ? [] : [this.authority];
-    return [...tls.rootCertificates, ...tls.getCACertificates('system'), ...extra];
   }
 
   /** Forgejo repeats a refused token in its error message. */

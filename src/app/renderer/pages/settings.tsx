@@ -16,6 +16,7 @@ import {
 } from './generalSettings';
 import { SearchContext, Setting } from './search';
 import { ShortcutSettings } from './shortcutSettings';
+import { UpdateSettings } from './updates';
 
 const PAGES: Record<PageSection, () => ReactNode> = {
   appearance: AppearanceSettings,
@@ -27,6 +28,7 @@ const PAGES: Record<PageSection, () => ReactNode> = {
   ai: AiSettings,
   security: SecuritySettings,
   application: ApplicationSettings,
+  updates: UpdateSettings,
   profile: ProfileSettings,
 };
 const NAMES = Object.keys(PAGES) as PageSection[];
