@@ -1,7 +1,7 @@
 # Maintainer: Kikoulouche <98749237+Kikoulouche@users.noreply.github.com>
 # The version and the sums are written by scripts/aur.mjs.
 pkgname=doublepush-bin
-_version=0.0.1
+_version=0.1.0-beta.1
 pkgver=${_version/-/}
 pkgrel=1
 pkgdesc='Send a project in full to a private repository, and clean to a public one'
@@ -14,7 +14,7 @@ provides=("doublepush=$pkgver")
 conflicts=(doublepush)
 options=(!strip !debug)
 source=("$url/releases/download/v$_version/DoublePush-$_version-x64.pkg.tar.zst")
-sha256sums=('SKIP')
+sha256sums=('eb8277ddf3b5452813776f3fff7dc166d6869fb28f300c45140adaed772af1b6')
 
 package() {
   cp -a opt usr "$pkgdir/"
