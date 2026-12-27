@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import symbolDark from '../../../charte/logo/logo-horizontal-fond-sombre.svg';
 import symbolLight from '../../../charte/logo/logo-horizontal-fond-clair.svg';
-import { translate } from '../../i18n';
+import { closestLanguage, translate } from '../../i18n';
 import type { Failure, StartInfo } from '../shared/contract';
 import type { Settings, ThemeFile } from '../shared/schema';
 import { combination, SHORTCUT_ACTIONS, type ShortcutAction } from '../shared/shortcuts';
@@ -77,7 +77,7 @@ function useShortcuts(
 
 /** The start failed: nothing is known yet, not even the language. */
 function StartFailure({ failure }: { failure: Failure }): ReactNode {
-  const language = navigator.language.startsWith('fr') ? 'fr' : 'en';
+  const language = closestLanguage(navigator.language);
   return (
     <main className="mx-auto max-w-xl space-y-3 p-12" role="alert">
       <h1 className="text-[1.6rem]">{translate(language, `error.${failure.code}.what`)}</h1>

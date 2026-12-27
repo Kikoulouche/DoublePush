@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "The made-up token of the fake server of the tests."
+condition = "AND"
+regexTarget = "line"
+paths = ['''^tests/helpers/forge\.ts$''']
+regexes = ['''\[kind, 'fake', 'token', ''']

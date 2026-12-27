@@ -9,8 +9,7 @@ import { DEFAULTS } from '../../src/app/shared/settings';
 import { inputs } from '../../src/app/shared/contract';
 import { isInsecure, size, when } from '../../src/app/renderer/ui/format';
 import { commandLog, runGit } from '../../src/core/git/run';
-import { translate } from '../../src/i18n';
-import en from '../../src/i18n/en.json';
+import { closestLanguage, LANGUAGE_CODES, translate } from '../../src/i18n';
 import fr from '../../src/i18n/fr.json';
 import { temporaryDirectory } from '../helpers/sandbox';
 
@@ -18,17 +17,29 @@ const placeholders = (text: string): string[] =>
   [...new Set([...text.matchAll(/\{(\w+)\}/g)].map(([, name = '']) => name))].sort();
 
 describe('texts', () => {
-  const english: Record<string, string> = en;
-
-  it('exist in both languages, with the same values to fill in', () => {
-    expect(Object.keys(en).sort()).toEqual(Object.keys(fr).sort());
-    for (const [key, text] of Object.entries(fr)) {
-      expect(text.trim(), key).not.toBe('');
-      expect(english[key]?.trim(), key).not.toBe('');
-      // "One file" may do without its number.
-      if (!key.endsWith('.one'))
-        expect(placeholders(english[key] ?? ''), key).toEqual(placeholders(text));
+  it('exist in every language, with the same values to fill in', async () => {
+    const folder = new URL('../../src/i18n/', import.meta.url);
+    const files = (await readdir(folder)).filter((name) => name.endsWith('.json'));
+    expect(files.sort()).toEqual(LANGUAGE_CODES.map((code) => `${code}.json`).sort());
+    for (const file of files) {
+      const texts = JSON.parse(await readFile(new URL(file, folder), 'utf8')) as Record<
+        string,
+        string
+      >;
+      expect(Object.keys(texts).sort(), file).toEqual(Object.keys(fr).sort());
+      for (const [key, text] of Object.entries(fr)) {
+        expect(texts[key]?.trim(), `${file}: ${key}`).not.toBe('');
+        // "One file" may do without its number.
+        if (!key.endsWith('.one'))
+          expect(placeholders(texts[key] ?? ''), `${file}: ${key}`).toEqual(placeholders(text));
+      }
     }
+  });
+
+  it('are in the language of the system, or in English', () => {
+    expect(['fr-CA', 'FR', 'en_GB', 'frr', 'de', '', undefined].map(closestLanguage)).toEqual([
+      ...['fr', 'fr', 'en', 'en', 'en', 'en', 'en'],
+    ]);
   });
 
   it('are all used', async () => {

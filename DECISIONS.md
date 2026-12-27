@@ -177,3 +177,14 @@ Chaque choix non imposé par le cahier des charges est noté ici, avec sa raison
 - **Git 2.40 est exigé par les paquets** : l'installation est refusée là où Git est trop ancien, plutôt que l'application au démarrage.
 - **Paquet pacman d'une bêta** : passer de la bêta à la version finale affiche « downgrading », à cause de la façon dont electron-builder écrit le numéro. L'installation se fait quand même. Les recettes AUR n'ont pas ce défaut.
 - **x64 seulement** : rien n'a pu être essayé sur ARM64.
+
+## Publication
+
+- **Documents pour les utilisateurs en anglais et en français**, ceux pour les contributeurs en anglais. Ce fichier-ci reste en français.
+- **Première version : `0.1.0-beta.1`.** Le suffixe permet au canal bêta de la reconnaître, et de passer ensuite à `0.1.0`.
+- **Une étiquette ne crée qu'un brouillon.** Une personne essaie les paquets, puis publie.
+- **Actions GitHub fixées par leur empreinte**, avec les droits minimaux pour chaque tâche. Aucun secret n'est utilisé, donc aucun n'est à la portée d'une contribution extérieure.
+- **Aucun script d'installation des dépendances n'est lancé** (`--ignore-scripts`), et rien n'est gardé d'une exécution à l'autre : une dépendance piégée a moins de prise sur les paquets.
+- **Nouvelle version d'une dépendance** : proposée après sept jours, le temps qu'une version piégée soit repérée.
+- **Bac à sable sur les machines d'Ubuntu** : le système est réglé pour l'autoriser, au lieu de le couper dans l'application.
+- **Code de conduite court et écrit pour ce projet**, plutôt qu'un long texte type.

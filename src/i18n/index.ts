@@ -1,7 +1,9 @@
 import en from './en.json';
 import fr from './fr.json';
+import type { Language } from './languages';
 
-export type Language = 'fr' | 'en';
+export { closestLanguage, LANGUAGES, LANGUAGE_CODES, type Language } from './languages';
+
 export type TextKey = keyof typeof fr;
 
 /** A text whose form depends on a number is written twice in the files: ".one" and ".other". */
@@ -12,7 +14,6 @@ export type Values = Readonly<Record<string, string | number>>;
 
 const FILES: Record<Language, Readonly<Record<string, string>>> = { fr, en };
 
-/** To add a language: copy en.json, translate it, and declare it here. See docs. */
 export function translate(
   language: Language,
   key: TextKey | PluralKey,

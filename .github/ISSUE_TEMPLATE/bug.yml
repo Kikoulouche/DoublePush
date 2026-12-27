@@ -1,0 +1,54 @@
+name: Something does not work
+description: Report a defect. / Signaler un défaut. (English or French)
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never paste a secret here**: no token, no password, no content of a `.env` file, no address of your private server. This page is public.
+        **Ne colle jamais de secret ici** : ni jeton, ni mot de passe, ni contenu de `.env`, ni adresse de ton serveur privé. Cette page est publique.
+
+        A private file reached a public repository? **Do not open an issue**: use [the private form](https://github.com/Kikoulouche/DoublePush/security/advisories/new).
+        Un fichier privé est arrivé dans un dépôt public ? **N'ouvre pas de ticket** : utilise [le formulaire privé](https://github.com/Kikoulouche/DoublePush/security/advisories/new).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect? / Que s'est-il passé, et qu'attendais-tu ?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to see it again / Comment le reproduire
+      placeholder: |
+        1.
+        2.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of DoublePush / Version de DoublePush
+      description: Settings, Application. / Paramètres, Application.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and package / Système et paquet
+      placeholder: Windows 11, installer — Fedora 43, rpm
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report / Rapport
+      description: Journal, “Copy the report”. It leaves out names of projects, paths and addresses. Read it before you paste it. / Journal, « Copier le rapport ». Il retire les noms de projets, les chemins et les adresses. Relis-le avant de le coller.
+      render: text
+  - type: checkboxes
+    id: secret
+    attributes:
+      label: Before sending / Avant d'envoyer
+      options:
+        - label: I read everything again, and it holds no secret. / J'ai tout relu, et il n'y a aucun secret.
+          required: true

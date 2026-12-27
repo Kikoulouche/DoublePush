@@ -1,3 +1,4 @@
+import type { Language } from '../../i18n/languages';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, readdir, realpath, rm, rmdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -62,7 +63,7 @@ export interface RecoveryChoices {
   confirmDiverged?: boolean;
   /** For a project that does not say which ones it wants. */
   exclusions?: readonly string[];
-  language: 'fr' | 'en';
+  language: Language;
 }
 
 const recoverySchema = z.strictObject({

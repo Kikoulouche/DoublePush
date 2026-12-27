@@ -1,3 +1,4 @@
+import { LANGUAGE_CODES, type Language } from '../../i18n/languages';
 import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
@@ -17,7 +18,7 @@ import { HOOK_MARK, publicHook, relayHook, shellQuote, type HookRunner } from '.
 export const hookContextSchema = z.strictObject({
   version: z.literal(1),
   root: z.string().min(1),
-  language: z.enum(['fr', 'en']),
+  language: z.enum(LANGUAGE_CODES),
   forbidden: z.array(z.string()),
   allowances: z.string().min(1),
   /** Why nothing may be published for now, whatever is pushed. */
@@ -203,7 +204,7 @@ export async function protect(options: {
   store: ProjectStore;
   deny: DenyList;
   runner: HookRunner;
-  language: 'fr' | 'en';
+  language: Language;
   complete: { gitDir: string; url: string } | null;
   hold?: 'history-exposed' | null;
 }): Promise<{ hookRepaired: boolean }> {

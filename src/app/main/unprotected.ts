@@ -1,10 +1,9 @@
 import { app, dialog } from 'electron';
-import { translate } from '../../i18n';
+import { closestLanguage, translate } from '../../i18n';
 
 /** Without its sandbox, the window is not opened at all: it is told why, and what to do. */
 export async function refuseToStart(): Promise<void> {
-  const isFrench = app.getPreferredSystemLanguages()[0]?.toLowerCase().startsWith('fr') ?? false;
-  const language = isFrench ? 'fr' : 'en';
+  const language = closestLanguage(app.getPreferredSystemLanguages()[0]);
   const text = `${translate(language, 'sandbox.title')}\n${translate(language, 'sandbox.text')}`;
   process.stderr.write(`${text}\n`);
   await dialog.showMessageBox({

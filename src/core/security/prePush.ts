@@ -1,3 +1,4 @@
+import type { Language } from '../../i18n/languages';
 import { inheritedAuth, OWN_AUTH, type GitAuth } from '../credentials/auth';
 import { DoublePushError } from '../errors';
 import { listServer } from '../git/remote';
@@ -50,7 +51,7 @@ export async function checkPrePush(options: {
   url: string;
   input: string;
 }): Promise<{ allowed: boolean; report: string }> {
-  let language: 'fr' | 'en' = 'en';
+  let language: Language = 'en';
   try {
     const context = await readJson(options.contextFile, hookContextSchema);
     if (!context) throw new DoublePushError('check-failed', 'The settings of the check are gone.');

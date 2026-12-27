@@ -1,3 +1,4 @@
+import { LANGUAGE_CODES } from '../../i18n/languages';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
@@ -26,7 +27,7 @@ export const projectRecordSchema = z.strictObject({
   root: z.string().min(1),
   addedAt: z.string(),
   situation: z.enum(['clean', 'mixed', 'empty']),
-  language: z.enum(['fr', 'en']),
+  language: z.enum(LANGUAGE_CODES),
   privateUrl: z.string().min(1),
   /** Identifiers of the accounts to use. null: the user's own Git settings. */
   accounts: z.strictObject({ private: z.string().nullable(), public: z.string().nullable() }),

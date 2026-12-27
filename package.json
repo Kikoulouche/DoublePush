@@ -1,6 +1,6 @@
 {
   "name": "doublepush",
-  "version": "0.0.1",
+  "version": "0.1.0-beta.1",
   "private": true,
   "description": "Send a project to a private repository in full, and to a public one without its secrets.",
   "license": "MIT",
@@ -24,6 +24,7 @@
     "test:databases": "node scripts/test-databases.mjs",
     "test:packages": "node scripts/test-packages.mjs dist",
     "test:update": "node scripts/test-update.mjs",
+    "pictures": "sh scripts/virtual-screen.sh node node_modules/vitest/vitest.mjs run --config vitest.pictures.config.ts",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test"
   },
   "dependencies": {
@@ -59,5 +60,10 @@
     "tar@^7.5.7": "^8.2.1"
   },
   "desktopName": "doublepush.desktop",
-  "homepage": "https://github.com/Kikoulouche/DoublePush"
+  "homepage": "https://github.com/Kikoulouche/DoublePush",
+  "bugs": "https://github.com/Kikoulouche/DoublePush/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Kikoulouche/DoublePush.git"
+  }
 }

@@ -1,3 +1,4 @@
+import type { Language } from '../../i18n/languages';
 import { z } from 'zod';
 import type { ErrorCode } from '../../core/errors';
 import type { Skipped } from '../../core/git/completeRepo';
@@ -311,7 +312,7 @@ export interface StartInfo {
   platform: 'windows' | 'linux' | 'other';
   settings: Settings;
   /** The language of the system, when it is one of ours. */
-  systemLanguage: 'fr' | 'en';
+  systemLanguage: Language;
   git: { version: string } | { failure: Failure };
   gitIdentity: { name: string; email: string } | null;
   /** session: this system has no keyring, so tokens are forgotten when the application closes. */

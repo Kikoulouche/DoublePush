@@ -104,7 +104,7 @@ import {
   type StepEvent,
   type UpdateView,
 } from '../shared/contract';
-import { translate, type TextKey } from '../../i18n';
+import { translate, type Language, type TextKey } from '../../i18n';
 import {
   applyProfile,
   exportProfile,
@@ -165,7 +165,7 @@ export interface ServiceOptions {
   runner: HookRunner;
   credentialHelper: HookRunner;
   version: string;
-  systemLanguage: 'fr' | 'en';
+  systemLanguage: Language;
   desktop: Desktop;
   onStep(event: StepEvent): void;
   /** How this copy was installed, and where the newer ones are. */
@@ -461,7 +461,7 @@ export class Service {
     return translate(await this.language(), key);
   }
 
-  private async language(): Promise<'fr' | 'en'> {
+  private async language(): Promise<Language> {
     const { language } = await this.settings.read();
     return language === 'system' ? this.options.systemLanguage : language;
   }

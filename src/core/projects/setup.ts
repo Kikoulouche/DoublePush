@@ -1,3 +1,4 @@
+import type { Language } from '../../i18n/languages';
 import { createHash, randomUUID } from 'node:crypto';
 import { readdir, rm, rmdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -66,7 +67,7 @@ export interface SetupChoices {
   publicAccount?: string | undefined;
   /** For a server whose visibility cannot be asked: the user states that it is private. */
   privateConfirmed?: boolean;
-  language: 'fr' | 'en';
+  language: Language;
 }
 
 export type Step =

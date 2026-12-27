@@ -1,3 +1,4 @@
+import { LanguageOptions } from '../ui/languageOptions';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Settings, SettingsChange, ThemeFile } from '../../shared/schema';
 import { COLUMNS, type Column } from '../../shared/settings';
@@ -26,12 +27,7 @@ function LanguageChoice(): ReactNode {
             }}
           >
             <option value="system">{t('settings.language.system')}</option>
-            <option value="fr" lang="fr">
-              Français
-            </option>
-            <option value="en" lang="en">
-              English
-            </option>
+            <LanguageOptions />
           </select>
         )}
       </Field>

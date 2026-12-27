@@ -15,7 +15,7 @@ import { readFile, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { translate, type Language, type TextKey } from '../../i18n';
+import { closestLanguage, translate, type Language, type TextKey } from '../../i18n';
 import { AT_LOGIN, isAutostarted, setAutostart } from '../../platform/autostart';
 import type { Installation } from '../../platform/installation';
 import { hasNotificationArea } from '../../platform/notificationArea';
@@ -50,8 +50,7 @@ export function registerScheme(): void {
   ]);
 }
 
-const systemLanguage = (): Language =>
-  app.getPreferredSystemLanguages()[0]?.toLowerCase().startsWith('fr') ? 'fr' : 'en';
+const systemLanguage = (): Language => closestLanguage(app.getPreferredSystemLanguages()[0]);
 
 function backgroundOf({ theme, customThemes }: Settings): string {
   const usual = nativeTheme.shouldUseDarkColors ? 'petrole' : 'brume';

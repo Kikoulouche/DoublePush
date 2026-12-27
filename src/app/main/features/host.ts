@@ -4,7 +4,7 @@ import type { Project } from '../../../core/projects/project';
 import type { ProjectRecord } from '../../../core/projects/record';
 import type { Finding } from '../../../core/security/findings';
 import type { Servers, SideResult } from '../../../core/sync/send';
-import type { TextKey } from '../../../i18n';
+import type { Language, TextKey } from '../../../i18n';
 import type { Accounts } from '../../../services/accounts';
 import type {
   Failure,
@@ -48,5 +48,5 @@ export interface Host {
   outcome(side: SideResult): SideOutcome;
   failure(error: unknown): Failure;
   text(key: TextKey): Promise<string>;
-  language(): Promise<'fr' | 'en'>;
+  language(): Promise<Language>;
 }

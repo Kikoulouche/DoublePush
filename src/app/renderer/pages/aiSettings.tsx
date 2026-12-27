@@ -1,3 +1,4 @@
+import { LanguageOptions } from '../ui/languageOptions';
 import { useState, type ReactNode } from 'react';
 import { isThisMachine } from '../../shared/address';
 import type { AiSettings as Ai } from '../../shared/schema';
@@ -119,12 +120,7 @@ export function AiSettings(): ReactNode {
               }}
             >
               <option value="interface">{t('ai.language.interface')}</option>
-              <option value="fr" lang="fr">
-                Français
-              </option>
-              <option value="en" lang="en">
-                English
-              </option>
+              <LanguageOptions />
             </select>
           )}
         </Field>

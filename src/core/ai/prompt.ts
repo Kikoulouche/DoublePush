@@ -1,13 +1,13 @@
+import { LANGUAGES, type Language } from '../../i18n/languages';
+
 export type MessageStyle = 'conventional' | 'simple' | 'detailed';
 
 export interface AiPreferences {
-  language: 'fr' | 'en';
+  language: Language;
   style: MessageStyle;
   /** Added by the user. */
   instructions: string;
 }
-
-const LANGUAGES = { fr: 'French', en: 'English' } as const;
 
 const STYLES: Record<MessageStyle, string> = {
   conventional:
@@ -33,7 +33,7 @@ export function messagePrompt(diff: string, wanted: AiPreferences, mark: string)
   return {
     system: [
       'You write the message of a Git commit from its changes.',
-      `Language: ${LANGUAGES[wanted.language]}.`,
+      `Language: ${LANGUAGES[wanted.language].inEnglish}.`,
       STYLES[wanted.style],
       ...(own === '' ? [] : [`The author also asks: ${own}`]),
       'Answer with the message alone: no comment, no quotes, no code block.',
@@ -47,7 +47,7 @@ export function notesPrompt(notes: string, wanted: AiPreferences, mark: string):
   return {
     system: [
       'You turn the list of changes of a program into release notes for its users.',
-      `Language: ${LANGUAGES[wanted.language]}.`,
+      `Language: ${LANGUAGES[wanted.language].inEnglish}.`,
       'Use Markdown: short sections, then one "- " line for each change. Add nothing that is not in the list.',
       'Answer with the notes alone: no comment, no code block.',
       DATA,

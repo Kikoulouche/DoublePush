@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LANGUAGE_CODES } from '../../i18n/languages';
 import { isForbiddenPattern } from '../../core/security/denylist';
 import { databaseSchema } from '../../core/database/config';
 import { COLUMNS, DEFAULTS } from './settings';
@@ -93,7 +94,7 @@ export const aiSchema = z.strictObject({
   /** Empty: none was chosen. */
   model: line(200),
   /** interface: the language of the application. */
-  language: z.enum(['interface', 'fr', 'en']),
+  language: z.enum(['interface', ...LANGUAGE_CODES]),
   style: z.enum(['conventional', 'simple', 'detailed']),
   instructions: z.string().max(2000),
   /** In seconds. */
@@ -114,7 +115,7 @@ export const updatesSchema = z.strictObject({
 
 /** What the page can change directly. */
 const globalShape = {
-  language: z.enum(['system', 'fr', 'en']),
+  language: z.enum(['system', ...LANGUAGE_CODES]),
   theme: z.union([z.enum(['system', 'petrole', 'brume', 'contraste']), z.uuid()]),
   customThemes: z.array(customThemeSchema).max(50),
   mode: z.enum(['simple', 'advanced']),

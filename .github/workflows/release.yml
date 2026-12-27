@@ -1,0 +1,96 @@
+name: Release
+
+# Makes the packages of a version in a draft that only the maintainers see. Nothing is published
+# by itself: see docs/releasing.md.
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
+    permissions:
+      contents: read
+
+  packages:
+    name: Packages (${{ matrix.system }})
+    needs: checks
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        include:
+          - { system: linux, os: ubuntu-24.04 }
+          - { system: win, os: windows-2025 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Nothing kept from another run can end up in a package.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      # Stops when the tag is not the version, or when CHANGELOG.md says nothing about it.
+      - run: node scripts/release-notes.mjs
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends binutils libarchive-tools rpm xz-utils zstd
+      - run: node node_modules/electron-builder/cli.js "--$SYSTEM" --publish never
+        shell: bash
+        env:
+          SYSTEM: ${{ matrix.system }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ matrix.system }}
+          path: dist/DoublePush-*
+          if-no-files-found: error
+          retention-days: 5
+
+  draft:
+    name: Draft of the release
+    needs: packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write # To make the draft.
+      id-token: write # To sign where the packages come from.
+      attestations: write # To keep that signature.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: packages-*
+          path: packages
+          merge-multiple: true
+      - run: node scripts/release-notes.mjs > notes.md
+      - name: Seven files, no more and no less
+        working-directory: packages
+        run: |
+          sha256sum DoublePush-* > SHA256SUMS
+          cat SHA256SUMS
+          test "$(find . -type f | wc -l)" -eq 7
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: packages/DoublePush-*
+      - name: Make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          beta=()
+          case "$GITHUB_REF_NAME" in *-*) beta=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag "${beta[@]}" \
+            --title "DoublePush ${GITHUB_REF_NAME#v}" --notes-file notes.md packages/*
