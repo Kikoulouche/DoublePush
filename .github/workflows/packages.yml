@@ -1,0 +1,79 @@
+name: Packages
+
+on:
+  workflow_call:
+  # Also by hand, to try the packages of a branch.
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  make:
+    name: Make (${{ matrix.system }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        include:
+          - { system: linux, targets: AppImage deb rpm pacman }
+          - { system: win, targets: nsis zip }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Nothing kept from another run can end up in a package.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      # Stops when the tag is not the version, or when CHANGELOG.md says nothing about it.
+      - if: github.ref_type == 'tag'
+        run: node scripts/release-notes.mjs
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      # In a container, as on the computer of a developer. On Windows, electron-builder 26.18.0
+      # cannot start the compiler of the installer.
+      - run: node scripts/package.mjs ${{ matrix.targets }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ matrix.system }}
+          path: dist/DoublePush-*
+          if-no-files-found: error
+          retention-days: 5
+
+  installed:
+    name: Install and use on Windows
+    needs: make
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-win
+          path: dist
+      - name: Install
+        shell: pwsh
+        run: |
+          Start-Process -Wait (Get-Item dist/DoublePush-*-setup.exe) -ArgumentList '/S'
+          $program = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter DoublePush.exe
+          if (@($program).Count -ne 1) { throw 'DoublePush is not installed.' }
+          "DOUBLEPUSH_PROGRAM=$($program.FullName)" >> $env:GITHUB_ENV
+      # Git starts the installed program, as it does for the user.
+      - run: node node_modules/vitest/vitest.mjs run tests/integration/hook.test.ts tests/integration/send.test.ts
+      - name: Remove
+        shell: pwsh
+        run: |
+          $folder = Split-Path $env:DOUBLEPUSH_PROGRAM
+          Start-Process -Wait (Get-Item "$folder\Uninstall*.exe") -ArgumentList '/S', "_?=$folder"
+          if (Test-Path $env:DOUBLEPUSH_PROGRAM) { throw 'DoublePush is still there.' }

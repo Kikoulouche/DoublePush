@@ -30,7 +30,8 @@ feed() { [ -z "$refs" ] || printf '%s\\n' "$refs"; }
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 if [ -n "$refs" ]; then # otherwise Git has nothing to send
   # On Windows, Electron writes an empty line of its own first.
-  verdict=$(feed | ${command} "$1" "$2" | tr -d '\\r\\n')
+  # The address may hold a token, and Electron refuses it as an argument: it goes with the rest.
+  verdict=$({ printf '%s\\n' "$2"; feed; } | ${command} | tr -d '\\r\\n')
   [ "$verdict" = '${ALLOW}' ] || block
 fi
 unset MSYS_NO_PATHCONV MSYS2_ARG_CONV_EXCL

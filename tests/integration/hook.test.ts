@@ -1,5 +1,6 @@
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ensureHook } from '../../src/core/security/protect';
 import {
@@ -65,11 +66,21 @@ describe('a push typed by hand', () => {
     expect((await rawGit(sandbox.project, 'push', 'origin', ':old')).code).toBe(0);
   });
 
+  it('goes through when it is clean, to an address typed by hand', async () => {
+    const sandbox = await createSandbox();
+    await commitByHand(sandbox, 'README.md', 'Hello\n');
+    const address = pathToFileURL(sandbox.publicServer).href;
+    expect(await rawGit(sandbox.project, 'push', address, 'main')).toMatchObject({ code: 0 });
+    await commitByHand(sandbox, '.env', `API_SECRET=${FAKE.envValue}`);
+    const blocked = await rawGit(sandbox.project, 'push', address, 'main');
+    expect(blocked.stderr).toContain('file forbidden');
+  });
+
   it('is blocked when what Git says is lost on the way', async () => {
     const sandbox = await createSandbox();
     await commitByHand(sandbox, 'README.md', 'Hello\n');
     const hook = await readFile(hookFile(sandbox), 'utf8');
-    const deaf = hook.replace(/feed \| '/, "feed | : | '");
+    const deaf = hook.replace("feed; } | '", "feed; } | : | '");
     expect(deaf).not.toBe(hook);
     await writeFile(hookFile(sandbox), deaf);
     const result = await rawGit(sandbox.project, 'push', 'origin', 'main');

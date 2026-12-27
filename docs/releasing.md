@@ -18,7 +18,7 @@ In _Settings_:
 4. Commit, and wait for the checks on GitHub.
 5. Send the tag: `git tag v<version>`, then `git push origin v<version>`.
 
-GitHub then runs every check again, makes the packages on Linux and Windows, writes their sums, signs where they come from, and leaves them in a draft.
+GitHub then runs every check again, makes the packages, installs and uses the Windows one, writes their sums, signs where they come from, and leaves them in a draft.
 
 6. Download the files of the draft into an empty folder, and try them:
 

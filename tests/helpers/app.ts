@@ -91,8 +91,8 @@ export async function launchApp(options: AppOptions = {}): Promise<TestApp> {
     });
     if (options.windowless) return { app, page: undefined as unknown as Page };
     const page = await app.firstWindow();
-    // Adding a project starts many programs, which is slow on Windows.
-    page.setDefaultTimeout(process.platform === 'win32' ? 45_000 : 10_000);
+    // Adding a project or sending starts many programs, which is slow on Windows and on GitHub.
+    page.setDefaultTimeout(process.platform === 'win32' || process.env['CI'] ? 45_000 : 10_000);
     return { app, page };
   };
   const test: TestApp = {

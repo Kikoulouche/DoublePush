@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 /**
  * Makes the packages in dist/, each one in a container of its own, at the same time:
  *   node scripts/package.mjs [AppImage] [deb] [rpm] [pacman] [nsis] [zip]
- * On the machines of GitHub, electron-builder does it without any container.
  */
 const engine = process.env.CONTAINER_ENGINE ?? 'podman';
 const ROOT = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
