@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { open, readFile, rename, rm, stat } from 'node:fs/promises';
+import { open, readFile, rm, stat } from 'node:fs/promises';
 import { connect, createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { DoublePushError } from '../errors';
-import { isMissing, privateDirectory } from './files';
+import { isMissing, privateDirectory, renameWhenFree } from './files';
 
 const PIPES = '\\\\.\\pipe\\doublepush-lock-';
 
@@ -92,11 +92,11 @@ async function discardStale(file: string): Promise<boolean> {
     const seen = await readFile(file, 'utf8');
     if (!(await isStale(seen, file))) return false;
     const aside = `${file}.${randomUUID()}`;
-    await rename(file, aside);
+    await renameWhenFree(file, aside);
     const moved = await readFile(aside, 'utf8');
     if (moved !== seen) {
       // Another process replaced it in between: give it back.
-      await rename(aside, file);
+      await renameWhenFree(aside, file);
       return false;
     }
     await rm(aside, { force: true });

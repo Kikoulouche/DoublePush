@@ -1,13 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { lstat, mkdir, open, readdir, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { DoublePushError } from '../errors';
 import { insideProject } from '../projects/explain';
 import type { Project } from '../projects/project';
 import { stamp } from '../projects/copy';
-import { isMissing, privateDirectory, removeTemporaries } from '../storage/files';
+import { isMissing, privateDirectory, removeTemporaries, renameWhenFree } from '../storage/files';
 import { withLock } from '../storage/lock';
 import type { DatabaseConfig } from './config';
 import { envPassword } from './env';
@@ -154,7 +154,7 @@ async function dumpTo(
     } finally {
       await handle.close();
     }
-    await rename(temporary, target);
+    await renameWhenFree(temporary, target);
     return size;
   } catch (error) {
     await rm(temporary, { force: true });

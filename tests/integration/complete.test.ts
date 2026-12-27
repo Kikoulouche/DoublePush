@@ -1,8 +1,18 @@
-import { appendFile, mkdir, rename, utimes, writeFile } from 'node:fs/promises';
+import {
+  appendFile,
+  mkdir,
+  open,
+  readFile,
+  readdir,
+  rename,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { assertNotLinked } from '../../src/core/security/destination';
 import { pushComplete } from '../../src/core/sync/push';
+import { writeAtomic } from '../../src/core/storage/files';
 import { withLock } from '../../src/core/storage/lock';
 import { createSandbox, filesOf, okGit, rawGit, read } from '../helpers/sandbox';
 import { FAKE } from '../helpers/secrets';
@@ -269,6 +279,22 @@ describe('the state of the project', () => {
     const before = new Date(Date.now() - 120_000);
     await utimes(store.lock, before, before);
     await expect(withLock(store.lock, () => Promise.resolve('done'))).resolves.toBe('done');
+  });
+
+  it('replaces a file that another program is reading', async () => {
+    const { directory } = await createSandbox();
+    const file = path.join(directory, 'settings.json');
+    await writeAtomic(file, 'old');
+    const reader = await open(file, 'r');
+    const free = setTimeout(() => void reader.close(), 400);
+    try {
+      await writeAtomic(file, 'new');
+    } finally {
+      clearTimeout(free);
+      await reader.close().catch(() => undefined);
+    }
+    expect(await readFile(file, 'utf8')).toBe('new');
+    expect((await readdir(directory)).filter((name) => name.includes('settings'))).toHaveLength(1);
   });
 
   it.runIf(process.platform === 'win32')('is not fooled by a number used again', async () => {

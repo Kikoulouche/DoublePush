@@ -1,4 +1,4 @@
-import { copyFile, lstat, mkdir, readdir, rename, rm, rmdir } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readdir, rm, rmdir } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { DoublePushError } from '../errors';
@@ -8,7 +8,7 @@ import { joinNul, splitNul } from '../git/run';
 import { copyVerified, exists, removeFolder, renamePatiently, stamp } from '../projects/copy';
 import { assertSafeNames, impossibleNames } from '../projects/names';
 import type { Project } from '../projects/project';
-import { privateDirectory, readJson, writeJson } from '../storage/files';
+import { privateDirectory, readJson, renameWhenFree, writeJson } from '../storage/files';
 
 const oid = z.string().refine(isOid);
 
@@ -93,7 +93,7 @@ class Folder {
     await mkdir(path.dirname(to), { recursive: true });
     const info = await lstat(from);
     try {
-      await rename(from, to);
+      await renameWhenFree(from, to);
     } catch (error) {
       if (!(error instanceof Error && 'code' in error && error.code === 'EXDEV')) throw error;
       if (info.isFile()) await copyFile(from, to);

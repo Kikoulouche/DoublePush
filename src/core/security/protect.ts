@@ -1,14 +1,15 @@
 import { LANGUAGE_CODES, type Language } from '../../i18n/languages';
-import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import type { PublicRepo } from '../git/publicRepo';
 import type { ProjectStore } from '../storage/projectStore';
 import {
-  removeTemporaries,
   isInside,
   privateDirectory,
   readIfPresent,
+  removeTemporaries,
+  renameWhenFree,
   writeAtomic,
   writeJson,
 } from '../storage/files';
@@ -110,7 +111,7 @@ export async function unprotect(repo: PublicRepo): Promise<void> {
   if ((await readIfPresent(hook))?.includes(HOOK_MARK)) {
     await rm(hook);
     const previous = path.join(common, 'hooks', PREVIOUS);
-    if ((await readIfPresent(previous)) !== undefined) await rename(previous, hook);
+    if ((await readIfPresent(previous)) !== undefined) await renameWhenFree(previous, hook);
   }
 }
 
@@ -137,8 +138,8 @@ async function installInDefaultFolder(
     const previous = path.join(hooks, PREVIOUS);
     // Another tool replaced our hook: its new version wins, the older one is kept aside.
     if ((await readIfPresent(previous)) !== undefined)
-      await rename(previous, `${previous}.${Date.now()}`);
-    await rename(file, previous);
+      await renameWhenFree(previous, `${previous}.${Date.now()}`);
+    await renameWhenFree(file, previous);
   }
   // Relative to the hook, so that the project can be moved.
   return writeHook(file, publicHook(runner, contextFile, `"$(dirname "$0")/${PREVIOUS}"`));

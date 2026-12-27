@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
-import { access, constants, rename, rm } from 'node:fs/promises';
+import { access, constants, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { DoublePushError } from '../../core/errors';
 import { compareVersions, parseVersion } from '../../core/release/semver';
-import { privateDirectory, readJson, writeJson } from '../../core/storage/files';
+import { privateDirectory, readJson, renameWhenFree, writeJson } from '../../core/storage/files';
 import type { Installation } from '../../platform/installation';
 import { removeUnfinished, replaceAppImage, sha256 } from '../../platform/replaceFile';
 import {
@@ -289,7 +289,7 @@ export class Updater {
       }
       if ((await sha256(this.file)) !== digest) return false;
       const installer = `${this.file}.exe`;
-      await rename(this.file, installer);
+      await renameWhenFree(this.file, installer);
       await run(installer, ['--updated', '/S', ...(restart ? ['--force-run'] : [])]);
       return restart;
     } catch {

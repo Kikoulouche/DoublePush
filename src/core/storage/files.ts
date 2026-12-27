@@ -47,6 +47,23 @@ export async function privateDirectory(directory: string): Promise<void> {
   await chmod(directory, 0o700);
 }
 
+/**
+ * Windows refuses to replace or move a file that an antivirus, a backup or an editor is reading.
+ * This only lasts an instant.
+ */
+export async function renameWhenFree(from: string, to: string): Promise<void> {
+  for (let attempt = 1; ; attempt += 1)
+    try {
+      await rename(from, to);
+      return;
+    } catch (error) {
+      const code = error instanceof Error && 'code' in error ? String(error.code) : '';
+      const isHeld = process.platform === 'win32' && ['EPERM', 'EACCES', 'EBUSY'].includes(code);
+      if (!isHeld || attempt === 10) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 50 * attempt));
+    }
+}
+
 const TEMPORARY = '.doublepush-tmp';
 
 /**
@@ -71,7 +88,7 @@ export async function writeAtomic(
     } finally {
       await handle.close();
     }
-    await rename(temporary, file);
+    await renameWhenFree(temporary, file);
   } catch (error) {
     await rm(temporary, { force: true });
     throw error;
