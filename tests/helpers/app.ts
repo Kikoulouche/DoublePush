@@ -166,6 +166,18 @@ export async function sendAs(test: TestApp, message: string): Promise<void> {
 
 /** Nothing wrong for the accessibility rules, and nothing that overflows. */
 export async function check(page: Page, name: string): Promise<void> {
+  // A button that is changing its colour has, for an instant, one that nobody reads.
+  await page.evaluate(() =>
+    Promise.allSettled(
+      (
+        globalThis as unknown as {
+          document: { getAnimations: () => { finished: Promise<unknown> }[] };
+        }
+      ).document
+        .getAnimations()
+        .map(({ finished }) => finished),
+    ),
+  );
   const { violations } = await new AxeBuilder({ page })
     .setLegacyMode()
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])

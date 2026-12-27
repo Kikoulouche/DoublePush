@@ -149,9 +149,9 @@ export interface AnalyzeOptions {
   dataDirectory: string;
   deny: DenyList;
   /** The name of the public remote, when the user corrects the guess. null: there is none. */
-  publicRemote?: string | null;
+  publicRemote?: string | null | undefined;
   /** From a former analysis, with the false alarms accepted since. */
-  allowances?: Allowances;
+  allowances?: Allowances | undefined;
   signal?: AbortSignal | undefined;
 }
 

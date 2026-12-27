@@ -184,6 +184,11 @@ interface Draft {
   projectId?: string;
 }
 
+interface AnalysisInput extends Omit<Draft, 'analysis'> {
+  publicRemote?: string | null;
+  allowances?: Allowances;
+}
+
 interface Downloaded {
   recovery: Recovery;
   url: string;
@@ -1087,18 +1092,26 @@ export class Service {
   }
 
   /** Looks at a folder the user chose. The page never names a folder itself. */
+  /** The last one asked for wins: the control is there before anything is read. */
   private async analyze(
-    base: Omit<Draft, 'analysis'>,
-    options: { publicRemote?: string | null; allowances?: Allowances } = {},
+    prepare: () => AnalysisInput | Promise<AnalysisInput>,
   ): Promise<AnalysisView> {
     this.setupControl?.abort();
     const control = new AbortController();
     this.setupControl = control;
     try {
+      const { publicRemote, allowances, ...base } = await prepare();
       const { dataDirectory, deny } = await this.current();
       const { signal } = control;
       const { folder } = base;
-      const analysis = await analyzeProject({ folder, dataDirectory, deny, signal, ...options });
+      const analysis = await analyzeProject({
+        folder,
+        dataDirectory,
+        deny,
+        signal,
+        publicRemote,
+        allowances,
+      });
       if (signal.aborted) throw new DoublePushError('aborted', 'The operation was cancelled.');
       this.draft = { ...base, analysis };
       return await this.analysisView(analysis);
@@ -1441,11 +1454,11 @@ export class Service {
 
     'setup.choose': async () => {
       const folder = await this.chooseFolder();
-      return folder === undefined ? null : this.analyze({ folder });
+      return folder === undefined ? null : this.analyze(() => ({ folder }));
     },
     'setup.analyze': ({ publicRemote }) => {
       const { analysis, ...base } = this.currentDraft();
-      return this.analyze(base, { publicRemote, allowances: analysis.allowances });
+      return this.analyze(() => ({ ...base, publicRemote, allowances: analysis.allowances }));
     },
     'setup.accept': async ({ fingerprint }) => {
       const { analysis, ...base } = this.currentDraft();
@@ -1455,7 +1468,7 @@ export class Service {
       if (!finding) throw new DoublePushError('project-changed', 'This content changed.');
       await analysis.allowances.accept(finding);
       const publicRemote = analysis.publicRemote?.name ?? null;
-      return this.analyze(base, { publicRemote, allowances: analysis.allowances });
+      return this.analyze(() => ({ ...base, publicRemote, allowances: analysis.allowances }));
     },
     'setup.plan': async (choices) => {
       const { analysis } = this.currentDraft();
@@ -1777,12 +1790,12 @@ export class Service {
         this.exposed.delete(id);
         return this.details(await this.open(id));
       }),
-    'project.analyze': async ({ id }) => {
-      const { root } = await this.record(id);
-      const store = projectStore(this.options.dataDirectory, id);
-      const allowances = await Allowances.load(store.allowances);
-      return this.analyze({ folder: root, projectId: id }, { allowances });
-    },
+    'project.analyze': ({ id }) =>
+      this.analyze(async () => {
+        const { root } = await this.record(id);
+        const store = projectStore(this.options.dataDirectory, id);
+        return { folder: root, projectId: id, allowances: await Allowances.load(store.allowances) };
+      }),
     'project.connect': ({ id, public: choice, confirmDiverged }) =>
       this.exclusive(id, async () => {
         const { analysis, projectId } = this.currentDraft();

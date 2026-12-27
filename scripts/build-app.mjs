@@ -30,6 +30,9 @@ const listModules = {
   },
 };
 
+// Started by the tests, it would otherwise take the React of the developers.
+process.env.NODE_ENV = 'production';
+
 await mkdir(at('out'), { recursive: true });
 const [helpers, ...programs] = await Promise.all([
   import('./build-helpers.mjs'),
